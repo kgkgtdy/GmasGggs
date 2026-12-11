@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Labubu Rides a Cart</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    #status {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      margin: 0;
+      padding: 24px;
+      color: #fff;
+      font: 16px/1.6 system-ui, sans-serif;
+      background: #000;
+    }
+    #status[hidden] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <p id="status" role="status">Loading Labubu Rides a Cart...</p>
+  <iframe id="content" title="Labubu Rides a Cart"
+    allow="autoplay; fullscreen; gamepad" allowfullscreen></iframe>
+  <script>
+    (async () => {
+      const source = new URL(
+        "https://raw.githubusercontent.com/kgkgtdy/lrac/refs/heads/main/lrac.html"
+      );
+      const status = document.getElementById("status");
+      const frame = document.getElementById("content");
+
+      try {
+        const response = await fetch(source.href);
+        if (!response.ok) {
+          throw new Error(`HTML request failed: HTTP ${response.status}`);
+        }
+
+        const html = await response.text();
+        if (!html.trim()) {
+          throw new Error("The HTML response was empty.");
+        }
+
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const existingBase = doc.querySelector("base[href]");
+        const base = document.createElement("base");
+        base.href = existingBase
+          ? new URL(existingBase.getAttribute("href"), response.url).href
+          : response.url;
+
+        if (existingBase) {
+          existingBase.removeAttribute("href");
+        }
+        doc.head.prepend(base);
+
+        frame.addEventListener("load", () => {
+          status.hidden = true;
+        }, { once: true });
+
+        frame.srcdoc = "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+      } catch (error) {
+        status.textContent = "Could not load Labubu: " + error.message;
+        console.error("[Labubu HTML loader]", error);
+      }
+    })();
+  </script>
+</body>
+</html>
