@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Infinite Craft — GGGS Edition</title>
+  <link rel="stylesheet" href="craft.css">
+  <script src="craft.js" defer></script>
+</head>
+<body>
+  <main class="craft-app">
+    <header class="craft-header">
+      <div><h1>Infinite Craft</h1><p class="subtitle">GGGS Edition · combine, discover, repeat</p></div>
+      <nav class="craft-tools" aria-label="Crafting controls">
+        <button id="clear-board" type="button">Clear workspace</button>
+        <button id="open-admin" type="button">Admin</button>
+      </nav>
+    </header>
+    <section class="craft-main">
+      <section id="workspace" aria-label="Crafting workspace" tabindex="0">
+        <div id="board-hint"><h2>What will you discover?</h2><p>Drag elements here. Drop one onto another to combine them.</p><p>On touch screens, you can also tap two workspace elements.</p></div>
+      </section>
+      <aside class="collection" aria-label="Your elements">
+        <div class="collection-header"><h2>Elements <span id="element-count">0</span></h2><input id="search" type="search" placeholder="Search elements" aria-label="Search elements"><div class="collection-options"><select id="sort" aria-label="Sort elements"><option value="recent">Newest first</option><option value="name">Alphabetical</option></select><label><input id="first-only" type="checkbox"> First discoveries</label></div></div>
+        <div id="inventory"></div>
+        <p id="save-note" class="save-note">Loading saved collection...</p>
+      </aside>
+    </section>
+    <footer id="status" role="status" aria-live="polite">Loading...</footer>
+  </main>
+  <dialog id="admin-dialog" aria-labelledby="admin-title">
+    <h2 id="admin-title">Element administration</h2>
+    <form id="admin-login"><label for="admin-password">Password:</label><input id="admin-password" type="password" autocomplete="current-password" required><button type="submit">Log in</button></form>
+    <section id="admin-controls" hidden>
+      <form id="create-element"><h3>Create an element</h3><label for="new-name">Name:</label><input id="new-name" maxlength="60" required><label for="new-emoji">Icon:</label><input id="new-emoji" maxlength="12" placeholder="✨"><button type="submit">Create and give to me</button></form>
+      <form id="admin-find"><h3>Give yourself an existing element</h3><input id="admin-query" placeholder="Search all stored elements" aria-label="Search all stored elements" maxlength="60"><button type="submit">Search</button></form>
+      <div id="admin-results"></div><button id="admin-logout" type="button">Log out of admin</button>
+    </section>
+    <p id="admin-status" role="status"></p>
+    <div class="dialog-actions"><button id="close-admin" type="button">Close</button></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Baby Musical Instruments</title>
+<style>
+  @font-face { font-family: "GROBOLD"; src: url("assets/GROBOLD.ttf") format("truetype"); font-display: block; }
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0e4a6b; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  body { position: fixed; inset: 0; touch-action: none; overscroll-behavior: none; }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: center center;
+    overflow: hidden; background: #0e4a6b; touch-action: none; }
+  .scene { position: absolute; inset: 0; opacity: 1; transition: opacity .25s linear; }
+  .scene.off { opacity: 0; }
+  .n { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform, opacity; pointer-events: none; }
+  .n > * { position: absolute; left: 0; top: 0; display: block; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+  .spr { background-repeat: no-repeat; }
+  .txt { font-family: "GROBOLD", "Arial Black", sans-serif; font-size: 64px; color: #fff; white-space: nowrap; text-align: center;
+    text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 0 12px rgba(255,255,255,.5); }
+  #rotate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(8,40,60,.94); color: #fff; font: 700 22px/1.3 "GROBOLD", system-ui, sans-serif; z-index: 10; text-align: center; padding: 24px; }
+  #rotate .ph { width: 64px; height: 108px; border: 6px solid #fff; border-radius: 14px; margin-bottom: 22px;
+    animation: rot 2.2s ease-in-out infinite; }
+  @keyframes rot { 0%,25% { transform: rotate(0); } 60%,100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) and (max-width: 820px) { #rotate { display: flex; } }
+  #fs { position: fixed; right: 10px; bottom: 10px; width: 44px; height: 44px; border-radius: 12px; border: 0; z-index: 5;
+    background: rgba(0,0,0,.28); color: #fff; font-size: 22px; line-height: 44px; padding: 0; cursor: pointer; opacity: .55; }
+  #fs:hover { opacity: 1; }
+  #load { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 9;
+    background: #0e4a6b; color: #fff; font: 28px "Arial Black", system-ui, sans-serif; transition: opacity .3s; }
+  #load.gone { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="rotate"><div class="ph"></div>Please rotate your device<br>to landscape</div>
+<button id="fs" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+<div id="load">Loading…</div>
+<script src="hitdata.js"></script>
+<script>
+(() => {
+'use strict';
+const W = 1280, H = 720;
+const IMG = 'assets/img/', SND = 'assets/snd/';
+const stage = document.getElementById('stage');
+const rnd = (a, b) => a + Math.random() * (b - a);
+const RI = n => 1 + Math.floor(Math.random() * n);
+
+/* ---------- scaling ---------- */
+let SC = 1;
+function fit() {
+  SC = Math.min(innerWidth / W, innerHeight / H);
+  stage.style.transform = `translate(-50%,-50%) scale(${SC})`;
+}
+addEventListener('resize', fit); fit();
+document.getElementById('fs').onclick = () => {
+  const d = document.documentElement;
+  if (!document.fullscreenElement) (d.requestFullscreen || d.webkitRequestFullscreen || (()=>{})).call(d);
+  else (document.exitFullscreen || document.webkitExitFullscreen || (()=>{})).call(document);
+};
+
+/* ---------- easing (Corona-style) ---------- */
+const outBounce = t => {
+  if (t < 1/2.75) return 7.5625*t*t;
+  if (t < 2/2.75) { t -= 1.5/2.75; return 7.5625*t*t + .75; }
+  if (t < 2.5/2.75) { t -= 2.25/2.75; return 7.5625*t*t + .9375; }
+  t -= 2.625/2.75; return 7.5625*t*t + .984375;
+};
+const E = {
+  lin: t => t,
+  inQuad: t => t*t,
+  outQuad: t => t*(2 - t),
+  inOutQuad: t => t < .5 ? 2*t*t : -1 + (4 - 2*t)*t,
+  outElastic: t => (t === 0 || t === 1) ? t : Math.pow(2, -10*t) * Math.sin((t - .075) * (2*Math.PI) / .3) + 1,
+  outBounce, inBounce: t => 1 - outBounce(1 - t),
+};
+
+/* ---------- audio ---------- */
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const useWA = !!AudioCtx && location.protocol !== 'file:';   // file:// can't fetch(); fall back to <audio>
+let actx = null;
+const bufP = new Map(), bufR = new Map(), tmpl = new Map();
+const chans = new Map();
+function unlockAudio() {
+  if (useWA && !actx) { try { actx = new AudioCtx(); } catch (e) {} }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function loadBuf(src) {
+  if (bufP.has(src)) return bufP.get(src);
+  const p = fetch(SND + src).then(r => r.arrayBuffer())
+    .then(b => new Promise((res, rej) => actx.decodeAudioData(b, res, rej)))
+    .then(b => { bufR.set(src, b); return b; }).catch(() => null);
+  bufP.set(src, p); return p;
+}
+function preload(list) {
+  list.forEach(s => {
+    if (actx) loadBuf(s);
+    else if (!tmpl.has(s)) { const a = new Audio(SND + s); a.preload = 'auto'; tmpl.set(s, a); }
+  });
+}
+function stopCh(ch) { const h = chans.get(ch); if (h) { try { h.stop(); } catch (e) {} chans.delete(ch); } }
+function stopAll(keepUI) { for (const ch of [...chans.keys()]) { if (keepUI && ch >= 30 && ch < 1000) continue; stopCh(ch); } }
+let chSeq = 1000;
+function play(src, o = {}) {
+  const ch = o.ch !== undefined ? o.ch : chSeq++;
+  if (o.ch !== undefined) stopCh(ch);
+  const rec = { stopped: false, stop() { this.stopped = true; if (this.node) { try { this.node.stop ? this.node.stop() : (this.node.pause(), this.node.currentTime = 0); } catch (e) {} } } };
+  chans.set(ch, rec);
+  const vol = o.vol === undefined ? 1 : o.vol;
+  if (actx) {
+    const go = buf => {
+      if (!buf || rec.stopped) return;
+      const s = actx.createBufferSource(); s.buffer = buf; s.loop = !!o.loop;
+      const g = actx.createGain(); g.gain.value = vol; s.connect(g); g.connect(actx.destination);
+      s.onended = () => { if (chans.get(ch) === rec) chans.delete(ch); if (o.onend && !rec.stopped) o.onend(); };
+      rec.node = s; s.start(0);
+    };
+    if (bufR.has(src)) go(bufR.get(src)); else loadBuf(src).then(go);
+  } else {
+    const base = tmpl.get(src);
+    const a = base ? base.cloneNode() : new Audio(SND + src);
+    a.loop = !!o.loop; a.volume = vol;
+    a.onended = () => { if (chans.get(ch) === rec) chans.delete(ch); if (o.onend && !rec.stopped) o.onend(); };
+    rec.node = a;
+    const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
+  }
+  return rec;
+}
+
+/* ---------- images ---------- */
+const imgCache = new Map();
+function loadImgs(list) {
+  return Promise.all(list.map(s => imgCache.has(s) ? imgCache.get(s) : (() => {
+    const p = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = IMG + s; });
+    imgCache.set(s, p); return p;
+  })()));
+}
+
+/* ---------- hit areas ---------- */
+const HG = {};
+function hitGrid(name) {
+  if (HG[name]) return HG[name];
+  const d = window.HIT[name], bin = atob(d.b), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return HG[name] = { ...d, bytes };
+}
+function localPt(n, px, py) {
+  const r = -n.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), dx = px - n.x, dy = py - n.y;
+  return [(dx*c - dy*s) / n.sx, (dx*s + dy*c) / n.sy];
+}
+function gridTest(n, name) {
+  const g = hitGrid(name);
+  return (px, py) => {
+    const [lx, ly] = localPt(n, px, py);
+    const ix = Math.floor((lx + g.w/2) / g.st), iy = Math.floor((ly + g.h/2) / g.st);
+    if (ix < 0 || iy < 0 || ix >= g.gw || (iy * g.gw + ix) >> 3 >= g.bytes.length) return false;
+    const k = iy * g.gw + ix;
+    return !!(g.bytes[k >> 3] >> (k & 7) & 1);
+  };
+}
+function boxTest(n, w, h, inset = 0) {
+  return (px, py) => { const [lx, ly] = localPt(n, px, py); return Math.abs(lx) <= w/2 - inset && Math.abs(ly) <= h/2 - inset; };
+}
+
+/* ---------- scene graph / nodes ---------- */
+let SCN = null;           // current scene
+let zc = 0;
+
+class Node {
+  // opts: fw,fh,n (sprite sheet) | w,h ; sx,sy,rot,alpha,vis
+  constructor(parent, src, x, y, o = {}) {
+    this.x = x; this.y = y; this.sx = o.sx ?? 1; this.sy = o.sy ?? 1; this.rot = o.rot || 0;
+    this.alpha = o.alpha ?? 1; this.vis = o.vis !== false;
+    this.z = ++zc; this.wrap_z = this.z;
+    this.wrap = document.createElement('div'); this.wrap.className = 'n'; this.wrap.style.zIndex = this.z;
+    if (o.fw) {
+      this.fw = o.fw; this.fh = o.fh; this.nf = o.n || 2;
+      const d = document.createElement('div'); d.className = 'spr';
+      d.style.cssText = `width:${o.fw}px;height:${o.fh}px;background-image:url(${IMG + src});`;
+      this.inner = d; this.frame(0);
+    } else if (src) {
+      const i = document.createElement('img'); i.src = IMG + src; i.draggable = false; this.inner = i;
+    } else { this.inner = document.createElement('div'); }
+    this.wrap.appendChild(this.inner);
+    this.anim = null; this.tw = [];
+    this.r();
+    parent.appendChild(this.wrap);
+  }
+  frame(i) {
+    this.fi = i; this.inner.style.backgroundPosition = `${-i * this.fw}px 0`;
+  }
+  r() {
+    this.wrap.style.transform = `translate3d(${this.x}px,${this.y}px,0)`;
+    this.wrap.style.opacity = this.alpha;
+    this.wrap.style.display = this.vis ? 'block' : 'none';
+    this.inner.style.transform = `translate(-50%,-50%) rotate(${this.rot}deg) scale(${this.sx},${this.sy})`;
+  }
+  show(v) { this.vis = v; this.r(); return this; }
+  // sprite animation: seq = frame indices, step = ms per step, loops = 0 infinite
+  play(seq, stepMs, loops, done) {
+    this.anim = { seq, step: stepMs, i: 0, t: performance.now() + stepMs, loops, done, ln: 0 };
+    this.frame(seq[0]);
+  }
+  bounce(timeMs, loops, done) {           // 0..n-1..0 over timeMs per loop
+    const n = this.nf, full = [];
+    for (let i = 0; i < n; i++) full.push(i);
+    for (let i = n - 2; i >= 0; i--) full.push(i);
+    const step = timeMs / (full.length - 1);
+    this.anim = { seq: full, step, i: 0, t: performance.now() + step, loops, done, ln: 0, bounce: true };
+    this.frame(0);
+  }
+  stopAnim(f = 0) { this.anim = null; this.frame(f); }
+  destroy() { this.wrap.remove(); }
+}
+
+class Scene {
+  constructor(name) {
+    this.name = name; this.root = document.createElement('div'); this.root.className = 'scene off';
+    stage.appendChild(this.root);
+    this.tweens = []; this.timers = []; this.hits = []; this.nodes = []; this.loop = null; this.alive = true; this.tick = [];
+  }
+  add(src, x, y, o) { const n = new Node(this.root, src, x, y, o); this.nodes.push(n); return n; }
+  after(ms, fn) { const t = setTimeout(() => { if (this.alive) fn(); }, ms); this.timers.push(t); return t; }
+  every(ms, fn) { const t = setInterval(() => { if (this.alive) fn(); }, ms); this.timers.push(t); return t; }
+  clear(t) { clearTimeout(t); clearInterval(t); }
+  hit(h) { h.z = h.z ?? ++zc; this.hits.push(h); return h; }
+  // tween node props
+  to(n, props, ms, o = {}) {
+    const tw = { n, props, ms, delay: o.delay || 0, ease: E[o.ease || 'lin'], done: o.done, t0: performance.now(), start: null };
+    this.tweens.push(tw); n.tw.push(tw); return tw;
+  }
+  cancel(n) { n.tw.forEach(t => { t.dead = true; }); this.tweens = this.tweens.filter(t => t.n !== n); n.tw = []; }
+  destroy() {
+    this.alive = false; this.timers.forEach(t => { clearTimeout(t); clearInterval(t); });
+    this.root.remove(); this.tweens = []; this.hits = [];
+  }
+}
+
+/* main loop */
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const S = SCN; if (!S) return;
+  // tweens
+  if (S.tweens.length) {
+    const keep = [];
+    for (const tw of S.tweens) {
+      if (tw.dead) continue;
+      const el = now - tw.t0 - tw.delay;
+      if (el < 0) { keep.push(tw); continue; }
+      if (!tw.start) { tw.start = {}; for (const k in tw.props) tw.start[k] = tw.n[k]; }
+      const t = Math.min(1, el / tw.ms), e = tw.ease(t);
+      for (const k in tw.props) tw.n[k] = tw.start[k] + (tw.props[k] - tw.start[k]) * e;
+      tw.n.r();
+      if (t >= 1) { tw.n.tw = tw.n.tw.filter(x => x !== tw); if (tw.done) tw.done(tw.n); } else keep.push(tw);
+    }
+    // keep newly added tweens made inside callbacks
+    const added = S.tweens.filter(t => !keep.includes(t) && t.start === null);
+    S.tweens = keep.concat(added);
+  }
+  // sprites
+  for (const n of S.nodes) {
+    const a = n.anim; if (!a) continue;
+    while (a && now >= a.t) {
+      a.i++;
+      if (a.i >= a.seq.length) {
+        a.ln++;
+        if (a.loops && a.ln >= a.loops) { n.anim = null; n.frame(a.bounce ? 0 : a.seq[a.seq.length - 1]); if (a.done) a.done(n); break; }
+        a.i = a.bounce ? 1 : 0;
+      }
+      n.frame(a.seq[a.i]); a.t += a.step;
+    }
+  }
+  if (S.tick.length) S.tick.forEach(f => f(now));
+}
+requestAnimationFrame(frame);
+
+/* ---------- input ---------- */
+const ptrs = new Map();
+function pos(e) { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / SC, (e.clientY - r.top) / SC]; }
+function top(x, y) {
+  let best = null;
+  if (!SCN) return null;
+  for (const h of SCN.hits) {
+    if (h.on === false) continue;
+    if (h.test(x, y) && (!best || h.z > best.z)) best = h;
+  }
+  return best;
+}
+document.addEventListener('pointerdown', e => {
+  if (e.target.id === 'fs') return;
+  unlockAudio();
+  if (!SCN || SCN.busy) return;
+  e.preventDefault();
+  const [x, y] = pos(e), h = top(x, y), st = { h: null, locked: false };
+  ptrs.set(e.pointerId, st);
+  if (h) { st.h = h; st.locked = !h.glide; h.down && h.down(x, y); }
+}, { passive: false });
+document.addEventListener('pointermove', e => {
+  const st = ptrs.get(e.pointerId); if (!st || st.locked || !SCN) return;
+  const [x, y] = pos(e), h = top(x, y);
+  if (h !== st.h) {
+    if (st.h && st.h.glide && st.h.up) st.h.up(x, y);
+    st.h = h; if (h && h.glide && h.down) h.down(x, y);
+  }
+}, { passive: true });
+const endPtr = e => {
+  const st = ptrs.get(e.pointerId); if (!st) return; ptrs.delete(e.pointerId);
+  if (st.h && st.h.up) { const [x, y] = pos(e); st.h.up(x, y, e.type === 'pointerup'); }
+};
+document.addEventListener('pointerup', endPtr); document.addEventListener('pointercancel', endPtr);
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- scene switching ---------- */
+const scenes = {};
+let switching = false;
+async function go(name, first) {
+  if (switching) return; switching = true;
+  const old = SCN;
+  if (old) { old.busy = true; old.root.classList.add('off'); await new Promise(r => setTimeout(r, 250)); }
+  stopAll(true);
+  ptrs.clear();
+  if (old) old.destroy();
+  const S = new Scene(name); S.busy = true;
+  await scenes[name](S);
+  SCN = S;
+  requestAnimationFrame(() => requestAnimationFrame(() => { S.root.classList.remove('off'); setTimeout(() => { S.busy = false; }, 250); }));
+  switching = false;
+}
+
+/* ---------- shared bits ---------- */
+// brillo sparkles burst
+function sparkle(S, x, y) {
+  for (let i = 0; i < 16; i++) {
+    const k = RI(3), a = Math.random() * Math.PI * 2, d = rnd(70, 190), sc = k === 3 ? rnd(1.2, 2.4) : rnd(.18, .5);
+    const n = S.add(`brillo${k}.png`, x, y, { sx: sc * .5, sy: sc * .5, alpha: 1, rot: rnd(0, 360) });
+    S.to(n, { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d - 20, sx: sc, sy: sc, alpha: 0, rot: n.rot + rnd(-120, 120) }, rnd(600, 1100), { ease: 'outQuad', done: nn => { nn.destroy(); S.nodes = S.nodes.filter(q => q !== nn); } });
+  }
+}
+function fxNode(S, src, x, y, o) { return S.add(src, x, y, o); }
+
+function uiButtons(S, folder, loopInfo) {
+  // home (top-left) + loop-music button (top-right) with counter
+  const sz = 104;
+  const home = S.add(`${folder}/home.png`, 62, 62, { sx: sz/128, sy: sz/128 });
+  const homeP = S.add(`${folder}/homep.png`, 62, 62, { sx: sz/128, sy: sz/128, vis: false });
+  S.hit({ test: boxTest(home, 128, 128), z: 1e6,
+    down() { home.show(false); homeP.show(true); },
+    up(x, y, ok) { home.show(true); homeP.show(false); if (ok && Math.hypot(x - 62, y - 62) < 80) { stopAll(); play('ui/boton1.mp3', { ch: 30 }); go('intro'); } } });
+  const px = W - 62;
+  const pl = S.add(`${folder}/play.png`, px, 62, { sx: sz/128, sy: sz/128 });
+  const plP = S.add(`${folder}/playp.png`, px, 62, { sx: sz/128, sy: sz/128, vis: false });
+  const num = new Node(S.root, null, px, 62, { alpha: 0 });
+  num.inner.className = 'txt'; num.inner.textContent = '0'; S.nodes.push(num);
+  let reg = 0;
+  S.hit({ test: boxTest(pl, 128, 128), z: 1e6 + 1,
+    down() { pl.show(false); plP.show(true); },
+    up(x, y, ok) {
+      pl.show(true); plP.show(false);
+      if (!ok || Math.hypot(x - px, y - 62) > 80) return;
+      reg++; if (reg > loopInfo.count) reg = 0;
+      stopAll();
+      if (reg > 0) play(loopInfo.file(reg), { ch: 20, loop: true });
+      num.inner.textContent = reg; S.cancel(num);
+      num.alpha = 1; num.sx = 1; num.sy = 1; num.r();
+      S.to(num, { sx: 2, sy: 2, alpha: 0 }, 3000, { ease: 'outQuad' });
+    } });
+}
+
+/* =====================================================================
+   START screen (needed so the browser lets us play audio)
+   ===================================================================== */
+function noteDrift(S, cx, cy, spread, z) {
+  S.every(260, () => {
+    const k = RI(7), a = rnd(0, Math.PI * 2), d = rnd(200, spread);
+    const n = S.add(`notasm/nota${k}.png`, cx, cy, { sx: .1, sy: .1, alpha: 0, rot: rnd(-30, 30) });
+    n.wrap.style.zIndex = z;
+    S.to(n, { x: cx + Math.cos(a) * d * 1.6, y: cy + Math.sin(a) * d, sx: rnd(.35, .8), sy: rnd(.35, .8), alpha: .9, rot: rnd(-60, 60) }, 2200, { ease: 'outQuad' });
+    S.to(n, { alpha: 0 }, 1800, { delay: 2200, done: nn => { nn.destroy(); S.nodes = S.nodes.filter(q => q !== nn); } });
+  });
+}
+
+scenes.start = async S => {
+  await loadImgs(['fondointro.jpg', 'titulo_trans.png', ...[1,2,3,4,5,6,7].map(i => `notasm/nota${i}.png`)]);
+  const bg0 = S.add('fondointro.jpg', W/2, H/2);
+  noteDrift(S, W/2, H/2, 420, bg0.z);
+  const t = S.add('titulo_trans.png', W/2, 280, { sx: .1, sy: .1 });
+  S.to(t, { sx: 1, sy: 1 }, 900, { ease: 'outElastic' });
+  const tap = new Node(S.root, null, W/2, 580); tap.inner.className = 'txt'; tap.inner.textContent = 'TAP TO PLAY'; S.nodes.push(tap);
+  S.tick.push(now => { const s = 1 + Math.sin(now / 320) * .06; tap.sx = tap.sy = s; tap.r(); });
+  S.hit({ test: () => true, z: 0, down() { unlockAudio(); preload(['ui/intro.mp3', 'ui/boton1.mp3', 'tambores/bongo3.mp3']); play('tambores/bongo3.mp3', { ch: 31 }); go('intro'); } });
+  document.getElementById('load').classList.add('gone');
+};
+
+/* =====================================================================
+   MENU
+   ===================================================================== */
+scenes.intro = async S => {
+  preload(['ui/intro.mp3', 'ui/boton1.mp3', 'tambores/bongo3.mp3']);
+  await loadImgs(['fondointro.jpg', 'escene1.png', 'escene2.png', 'escene3.png', ...[1,2,3,4,5,6,7].map(i => `notasm/nota${i}.png`)]);
+  const bg1 = S.add('fondointro.jpg', W/2, H/2);
+  noteDrift(S, W/2, H/2, 480, bg1.z);
+  const defs = [['escene1.png', 390, 210, 'granja'], ['escene2.png', 890, 210, 'hielo'], ['escene3.png', 640, 510, 'selva']];
+  defs.forEach(([src, x, y, target], i) => {
+    const n = S.add(src, x, y, { sx: .2, sy: .2, alpha: 0 });
+    S.to(n, { sx: 1, sy: 1, alpha: 1 }, 650, { delay: 120 * i, ease: 'outElastic' });
+    S.hit({ test: gridTest(n, 'escene' + (i + 1)), z: 10 + i,
+      down() { S.cancel(n); S.to(n, { sx: 1.1, sy: 1.1 }, 120, { ease: 'outQuad' }); },
+      up(px, py, ok) {
+        S.cancel(n); S.to(n, { sx: 1, sy: 1 }, 120);
+        if (ok && n.alpha > .9 && gridTest(n, 'escene' + (i + 1))(px, py)) { stopAll(); play('tambores/bongo3.mp3', { ch: 31 }); go(target); }
+      } });
+  });
+  play('ui/intro.mp3', { ch: 5 });
+};
+
+/* =====================================================================
+   FARM  (xylophone)
+   ===================================================================== */
+scenes.granja = async S => {
+  const imgs = ['granja/fondo.png', 'granja/home.png', 'granja/homep.png', 'granja/play.png', 'granja/playp.png',
+    'granja/gallina1.png', 'granja/gallina2.png', 'granja/gallina3.png', 'granja/gallina4.png', 'granja/gallo.png',
+    'granja/ratoncito.png', 'granja/paja1.png', 'granja/paja2.png', 'granja/pollito1.png', 'granja/pollito2.png', 'granja/pollito3.png',
+    'brillo1.png', 'brillo2.png', 'brillo3.png', ...[1,2,3,4,5,6,7,8].map(i => `granja/tecla${i}.png`)];
+  await loadImgs(imgs);
+  const notes = ['xc1', 'xd', 'xe', 'xf', 'xg', 'xa', 'xb', 'xc2'].map(n => `xilofono/${n}.mp3`);
+  const sfx = [...Array(10)].map((_, i) => `granja/s${i + 1}.mp3`);
+  const dibu = [...Array(8)].map((_, i) => `granja/dibu${i + 1}.mp3`);
+  preload([...notes, ...sfx, ...dibu, 'granja/pollito.mp3', 'hielo/dibu7.mp3', 'ui/boton1.mp3']);
+
+  S.add('granja/fondo.png', 641, 361);
+  // background tap (top half): random farm sound
+  S.hit({ test: (x, y) => y < 360, z: 0, down() { play(sfx[RI(10) - 1], { ch: 19 }); } });
+
+  // xylophone keys (created 8 -> 1, so key 1 is on top)
+  const KP = { 8: [1018, 515], 7: [916, 515], 6: [816, 520], 5: [714, 520], 4: [617, 522], 3: [505, 526], 2: [390, 529], 1: [271, 533] };
+  for (let id = 8; id >= 1; id--) {
+    const k = S.add(`granja/tecla${id}.png`, KP[id][0], KP[id][1]);
+    S.hit({ test: gridTest(k, 'tecla' + id), glide: true, z: 100 + (9 - id),
+      down() {
+        play(notes[id - 1], { ch: 10 + id });
+        S.cancel(k); k.sx = 1.3; k.sy = 1.1; k.r();
+        S.to(k, { sx: 1, sy: 1 }, 200, { ease: 'outElastic' });
+        sparkle(S, k.x, k.y - 20);
+      }, up() {} });
+  }
+
+  // animals
+  const mk = (src, fw, fh, x, y, id, time, loops) => {
+    const n = S.add(src, x, y, { fw, fh, n: 2 });
+    S.hit({ test: boxTest(n, fw, fh, 14), z: 300 + id,
+      down() { play(dibu[id - 1], { ch: 10 + id }); n.bounce(time, loops); } });
+    return n;
+  };
+  mk('granja/gallina4.png', 172, 190, 987, 124, 4, 350, 3);
+  mk('granja/gallina3.png', 172, 173, 830, 107, 3, 350, 11);
+  mk('granja/gallina2.png', 162, 153, 452, 95, 2, 350, 4);
+  mk('granja/gallina1.png', 186, 177, 290, 135, 1, 350, 10);
+
+  // mouse
+  const mouse = S.add('granja/ratoncito.png', 296, 288, { fw: 100, fh: 71, n: 2 });
+  mouse.play([0, 1], 150, 0);
+  const run = delay => { mouse.x = 1100; mouse.r(); S.to(mouse, { x: 140 }, rnd(6000, 11000), { delay, done: () => run(rnd(0, 5000)) }); };
+  run(rnd(0, 5000));
+  S.hit({ test: boxTest(mouse, 100, 71, 0), z: 310,
+    down() { S.cancel(mouse); play('hielo/dibu7.mp3', { ch: 17 }); S.to(mouse, { x: 140 }, 700, { done: () => run(rnd(0, 5000)) }); } });
+
+  S.add('granja/paja1.png', 160, 349);
+  S.add('granja/paja2.png', 1104, 366);
+  mk('granja/gallo.png', 274, 274, 510, 243, 5, 550, 5);
+
+  // chicks
+  [[3, 6, 834, 335], [2, 7, 751, 306], [1, 8, 646, 318]].forEach(([src, id, x, y]) => {
+    const c = S.add(`granja/pollito${src}.png`, x, y);
+    const oy = y;
+    S.hit({ test: boxTest(c, 78, 79, 4), z: 320 + id,
+      down() {
+        S.cancel(c); c.y = oy; c.r();
+        S.to(c, { y: 250 }, 1600, { ease: 'inBounce' });
+        S.to(c, { y: oy }, 600, { delay: 1602, ease: 'outBounce' });
+        play(dibu[id - 1], { ch: 10 + id }); play('granja/pollito.mp3', { ch: 11 + id });
+      } });
+  });
+
+  uiButtons(S, 'granja', { count: 14, file: n => `loopsg/loop${n}.mp3` });
+  preload(Array.from({ length: 14 }, (_, i) => `loopsg/loop${i + 1}.mp3`).slice(0, 2));
+};
+
+/* =====================================================================
+   ICE  (piano)
+   ===================================================================== */
+scenes.hielo = async S => {
+  const imgs = ['hielo/fondo.png', 'hielo/home.png', 'hielo/homep.png', 'hielo/play.png', 'hielo/playp.png',
+    'hielo/cubito1.png', 'hielo/cubito2.png', 'hielo/nube1.png', 'hielo/nube2.png', 'hielo/nube3.png',
+    'hielo/foca1.png', 'hielo/oso.png', 'hielo/osito.png', 'hielo/p03a.png', 'hielo/p03b.png', 'hielo/p06.png', 'hielo/p07.png', 'hielo/p08.png',
+    'hielo/pelota.png', 'hielo/narval.png', 'hielo/orca.png', 'brillo1.png', 'brillo2.png', 'brillo3.png',
+    ...[...Array(11)].flatMap((_, i) => [`hielo/t${i + 1}on.png`, `hielo/t${i + 1}off.png`])];
+  await loadImgs(imgs);
+  const piano = ['c5', 'd5', 'd5m', 'e5', 'f5', 'f5m', 'g5', 'a5', 'a5m', 'b5', 'c6'].map(n => `piano/${n}.mp3`);
+  const dibu = [...Array(8)].map((_, i) => `hielo/dibu${i + 1}.mp3`);
+  preload([...piano, ...dibu, 'hielo/flufli.mp3', 'hielo/narval.mp3', 'hielo/orca.mp3', 'ui/boton1.mp3']);
+
+  S.add('hielo/fondo.png', W/2, H/2);
+
+  // drifting clouds + ice cubes
+  [['nube3', 1098, 51, 49000], ['nube2', 380, 38, 59000], ['nube1', 220, 81, 49000]].forEach(([nm, x, y, t]) => {
+    const c = S.add(`hielo/${nm}.png`, x, y);
+    const loop = () => { c.x = -250; c.r(); S.to(c, { x: W + 250 }, t * 1.1, { done: loop }); };
+    S.to(c, { x: W + 250 }, t * (W + 250 - x) / (W + 500), { done: loop });
+  });
+  [['cubito1', 1210, 530, -1], ['cubito2', 88, 582, 1]].forEach(([nm, x, y, dir]) => {
+    const c = S.add(`hielo/${nm}.png`, x, y);
+    const loop = () => { c.x = dir < 0 ? 1500 : -200; c.r(); S.to(c, { x: dir < 0 ? -200 : 1500 }, 72000, { done: loop }); };
+    S.to(c, { x: dir < 0 ? -200 : 1500 }, 36000, { done: loop });
+    S.to(c, { y: y + 14 }, 2600, { ease: 'inOutQuad', done: function bob(n) { const up = n.y > y + 7; S.to(n, { y: up ? y : y + 14 }, 2600, { ease: 'inOutQuad', done: bob }); } });
+  });
+
+  // piano keys: black keys 3,6,9 created first (in original), white keys then. Same layout as original.
+  const K = {
+    6: [649, 457, 649, 444], 9: [858, 465, 858, 456], 7: [707, 535, 707, 500], 8: [796, 540, 795, 504],
+    10: [914, 551, 912, 515], 11: [1030, 575, 1027, 536], 5: [590, 535, 591, 500], 3: [429, 465, 429, 453],
+    4: [501, 537, 501, 505], 2: [374, 551, 375, 517], 1: [254, 579, 261, 535],
+  };
+  const order = [6, 9, 7, 8, 10, 11, 5, 3, 4, 2, 1];
+  const black = new Set([3, 6, 9]);
+  const keys = {};
+  order.forEach(id => {
+    const [onx, ony, offx, offy] = K[id];
+    const off = S.add(`hielo/t${id}off.png`, offx, offy);
+    const on = S.add(`hielo/t${id}on.png`, onx, ony, { vis: false });
+    keys[id] = { off, on, count: 0 };
+  });
+  order.forEach(id => {
+    const { off, on } = keys[id], key = keys[id];
+    S.hit({ test: gridTest(off, 't' + id), glide: true, z: black.has(id) ? 200 + id : 100 + id,
+      down() {
+        key.count++; off.show(false); on.show(true);
+        play(piano[id - 1], { ch: 10 + id });
+        sparkle(S, off.x, off.y - 40);
+      },
+      up() { key.count = Math.max(0, key.count - 1); if (!key.count) { off.show(true); on.show(false); } } });
+  });
+
+  // animals
+  const mk = (src, fw, fh, x, y, id, time, loops) => {
+    const n = S.add(src, x, y, { fw, fh, n: 2 });
+    S.hit({ test: boxTest(n, fw, fh, 10), z: 300 + id,
+      down() { play(dibu[id - 1], { ch: 10 + id }); n.bounce(time, loops); } });
+    return n;
+  };
+  mk('hielo/oso.png', 290, 290, 314, 130, 5, 650, 1);
+  mk('hielo/osito.png', 125, 163, 152, 220, 2, 450, 2);
+  mk('hielo/foca1.png', 200, 166, 763, 181, 4, 350, 3);
+  mk('hielo/p07.png', 125, 156, 892, 114, 7, 400, 3);
+  mk('hielo/p08.png', 140, 202, 1109, 163, 8, 350, 6);
+  mk('hielo/p06.png', 110, 149, 997, 250, 6, 300, 5);
+
+  // jumping penguin (p03 a/b)
+  {
+    const a = S.add('hielo/p03a.png', 556, 212), b = S.add('hielo/p03b.png', 556, 204, { vis: false });
+    let busy = false;
+    S.hit({ test: boxTest(a, 236, 160, 70), z: 303,
+      down() {
+        if (busy) return; busy = true;
+        a.show(false); b.show(true);
+        play('hielo/flufli.mp3', { ch: 13 });
+        S.to(b, { y: 204 - 220 }, 600, { ease: 'outQuad' });
+        S.to(b, { y: 204 }, 600, { delay: 602, ease: 'inQuad', done: () => { b.show(false); a.show(true); busy = false; } });
+      } });
+  }
+  // ball
+  {
+    const p = S.add('hielo/pelota.png', 646, 116);
+    S.hit({ test: boxTest(p, 62, 63), z: 305, down() {
+      S.cancel(p); p.y = 116; p.r();
+      play(dibu[0], { ch: 11 });
+      S.to(p, { y: 116 - 70 }, 300, { ease: 'outQuad' });
+      S.to(p, { y: 116 }, 600, { delay: 302, ease: 'outBounce' });
+    } });
+  }
+  // sea creatures that leap out
+  const leap = (src, x, y, snd, sc, rotTo, up, bw, bh) => {
+    const n = S.add(src, x, y, { sx: sc, sy: sc });
+    let busy = false;
+    S.hit({ test: boxTest(n, bw * sc, bh * sc, 20), z: 90,
+      down() {
+        if (busy) return; busy = true;
+        play(snd, { ch: 14 }); play('hielo/flufli.mp3', { ch: 15 });
+        n.rot = 0; n.r();
+        S.to(n, { rot: rotTo }, 1200, { ease: 'inOutQuad' });
+        S.to(n, { y: y - up }, 600, { ease: 'outQuad' });
+        S.to(n, { y: y }, 600, { delay: 602, ease: 'inQuad', done: () => { n.rot = 0; n.r(); busy = false; } });
+        sparkle(S, x, y - up + 60);
+      } });
+    return n;
+  };
+  leap('hielo/narval.png', 215, 765, 'hielo/narval.mp3', 1, 120, 500, 268, 489);
+  leap('hielo/orca.png', 1131, 814, 'hielo/orca.mp3', 1.3, -120, 560, 260, 343);
+
+  uiButtons(S, 'hielo', { count: 14, file: n => `loopsh/loop${n}.mp3` });
+};
+
+/* =====================================================================
+   JUNGLE  (drums)
+   ===================================================================== */
+scenes.selva = async S => {
+  const imgs = ['selva/fondo.png', 'selva/home.png', 'selva/homep.png', 'selva/play.png', 'selva/playp.png',
+    'selva/hoja3.png', 'selva/hoja6.png', 'selva/hojagrande2.png', 'selva/hojagrande5.png', 'selva/hojagrande7.png',
+    'selva/01a.png', 'selva/01b.png', 'selva/02a.png', 'selva/02b.png', 'selva/03.png', 'selva/04.png',
+    'selva/05a.png', 'selva/05b.png', 'selva/06.png', 'selva/07a.png', 'selva/07b.png', 'selva/tucan.png',
+    'brillo1.png', 'brillo2.png', 'brillo3.png'];
+  await loadImgs(imgs);
+  const bongo = [...Array(8)].map((_, i) => `tambores/bongo${i + 1}.mp3`);
+  preload([...bongo, ...[1,2,3,4].map(i => `tambores/sorpresa${i}.mp3`), 'tambores/introbongos.mp3', 'ui/boton1.mp3']);
+
+  S.add('selva/fondo.png', W/2, H/2);
+
+  // swaying leaves
+  [['hoja3', 549, 63], ['hoja6', 800, 63], ['hojagrande2', 561, 161], ['hojagrande7', 448, 49], ['hojagrande5', 1111, 161]].forEach(([nm, x, y]) => {
+    const l = S.add(`selva/${nm}.png`, x, y);
+    const k = 1 + .03 * RI(10), ms = rnd(4000, 7000);
+    const sway = (n, dir) => S.to(n, { sx: dir ? k : 1, sy: dir ? k : 1, rot: dir ? rnd(1, 3) : 0 }, ms, { ease: 'inOutQuad', done: nn => sway(nn, !dir) });
+    sway(l, true);
+  });
+
+  // drummers
+  const spr = (src, fw, fh, x, y, id, flip) => {
+    const n = S.add(src, x, y, { fw, fh, n: 3, sx: flip ? -1 : 1 });
+    S.hit({ test: boxTest(n, fw, fh, 24), z: 300 + id,
+      down() { n.bounce(200, 1); play(bongo[id - 1], { ch: 10 + id }); sparkle(S, x, y); } });
+    return n;
+  };
+  const DIM = { '07a': [209, 256], '05a': [227, 291], '02a': [296, 361], '01a': [262, 404] };
+  const pair = (a, b, x, y, id, by = 0) => {
+    const A = S.add(`selva/${a}.png`, x, y), B = S.add(`selva/${b}.png`, x, y + by, { vis: false });
+    S.hit({ test: boxTest(A, DIM[a][0], DIM[a][1], 30), z: 300 + id, glide: false,
+      down() { sparkle(S, x, y + 20 + by); A.show(false); B.show(true); play(bongo[id - 1], { ch: 10 + id }); },
+      up() { A.show(true); B.show(false); } });
+  };
+  spr('selva/06.png', 415, 389, 1060, 183, 8, true);
+  spr('selva/06.png', 415, 389, 210, 183, 7, false);
+  pair('07a', '07b', 636, 214, 6, 0);
+  spr('selva/04.png', 250, 286, 438, 361, 4, false);
+  pair('05a', '05b', 931, 353, 5, 0);
+  pair('02a', '02b', 1056, 550, 2, 5);
+  pair('01a', '01b', 206, 530, 3, 1);
+  spr('selva/03.png', 360, 468, 636, 516, 1, false);
+
+  // toucan
+  const tc = S.add('selva/tucan.png', -400, 100, { fw: 291, fh: 230, n: 4 });
+  tc.play([0, 1, 2], 117, 0);
+  let son = 1, singing = false;
+  const fly = () => {
+    tc.x = -200 - rnd(0, 559); tc.y = 60 + rnd(0, 159); tc.r();
+    S.to(tc, { x: W * 1.5, y: tc.y - rnd(-100, 100) }, 16000, { done: fly });
+  };
+  fly();
+  S.hit({ test: boxTest(tc, 291, 230, 40), z: 400,
+    down() {
+      sparkle(S, tc.x + 30, tc.y);
+      tc.play([3, 0], 150, 0);
+      singing = true;
+      son++; if (son > 4) son = 1;
+      play(`tambores/sorpresa${son}.mp3`, { ch: 21, onend: () => { singing = false; tc.play([0, 1, 2], 117, 0); } });
+    } });
+
+  uiButtons(S, 'selva', { count: 10, file: n => `tambores/reggae${n}.mp3` });
+  S.after(350, () => play('tambores/introbongos.mp3', { ch: 22 }));
+};
+
+/* ---------- boot ---------- */
+go('start');
+})();
+</script>
+</body>
+</html>
