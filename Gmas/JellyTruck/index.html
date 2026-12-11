@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Jelly Truck</title>
+<link rel="icon" href="icon.png">
+<style>
+html,body{margin:0;height:100%;background:#111;overflow:hidden}
+#game{width:100vw;height:100vh}
+#msg{position:fixed;inset:0;display:none;color:#fff;font:16px sans-serif;align-items:center;justify-content:center;text-align:center;padding:20px}
+</style></head><body>
+<div id="game"></div>
+<div id="msg">Couldn't load the Ruffle player. Check your connection and reload.</div>
+<script>
+window.RufflePlayer = window.RufflePlayer || {};
+window.RufflePlayer.config = {autoplay:"on",unmuteOverlay:"hidden",letterbox:"on",splashScreen:false,contextMenu:"off",warnOnUnsupportedContent:false};
+var cdns=["ruffle.js","https://unpkg.com/@ruffle-rs/ruffle","https://cdn.jsdelivr.net/npm/@ruffle-rs/ruffle"],i=0;
+function start(){
+  var p=window.RufflePlayer.newest().createPlayer();
+  p.style.width="100%";p.style.height="100%";
+  document.getElementById("game").appendChild(p);
+  p.load({url:"jelly_truck.swf"});
+}
+function next(){
+  if(i>=cdns.length){document.getElementById("msg").style.display="flex";return;}
+  var s=document.createElement("script");s.src=cdns[i++];
+  s.onload=function(){window.RufflePlayer.newest?start():next()};
+  s.onerror=next;document.head.appendChild(s);
+}
+next();
+</script></body></html>
