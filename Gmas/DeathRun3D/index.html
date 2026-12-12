@@ -4,6 +4,23 @@
 <meta charset="utf-8">
 <title>Death Run 3D</title>
 <link rel="stylesheet" href="TemplateData56/style.css">
+<script>
+(function () {
+  var map = { KeyA: [37, "ArrowLeft"], KeyD: [39, "ArrowRight"], KeyW: [38, "ArrowUp"], KeyS: [40, "ArrowDown"] };
+  function remap(e) {
+    var m = map[e.code];
+    if (!m || !e.isTrusted) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    var n = new KeyboardEvent(e.type, { key: m[1], code: m[1], bubbles: true, cancelable: true, repeat: e.repeat });
+    Object.defineProperty(n, "keyCode", { get: function () { return m[0]; } });
+    Object.defineProperty(n, "which", { get: function () { return m[0]; } });
+    (e.target || document).dispatchEvent(n);
+  }
+  window.addEventListener("keydown", remap, true);
+  window.addEventListener("keyup", remap, true);
+})();
+</script>
 <script src="TemplateData56/UnityProgress.js"></script>
 <script src="Build/UnityLoader.js"></script>
 <script>
