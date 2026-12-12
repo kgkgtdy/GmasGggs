@@ -8,15 +8,24 @@ html, body { margin: 0; height: 100%; background: #000; }
 #player { width: 100%; height: 100%; }
 </style>
 <script>
-// The game asks for its engine (AGI.swf) on armorgames.com, which blocks cross-site loads.
+// The game asks for AGI.swf on armorgames.com, which blocks cross-site loads.
 // Serve the copy stored next to this page instead. The game files themselves are unchanged.
 (function () {
-  var agi = /^https?:\/\/agi\.armorgames\.com\/assets\/agi\/AGI\.swf$/;
+  var agi = /^https?:\/\/([a-z0-9.-]*\.)?armorgames\.com\/.*agi\.swf([?#].*)?$/i;
   var realFetch = window.fetch;
   window.fetch = function (input, init) {
     var url = typeof input === "string" ? input : (input && input.url);
-    if (url && agi.test(url)) return realFetch("AGI.swf", init);
+    if (url && agi.test(url)) {
+      if (typeof input !== "string") input = "AGI.swf";
+      return realFetch("AGI.swf", init);
+    }
     return realFetch(input, init);
+  };
+  var realOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    var args = Array.prototype.slice.call(arguments);
+    if (typeof url === "string" && agi.test(url)) args[1] = "AGI.swf";
+    return realOpen.apply(this, args);
   };
 })();
 </script>
