@@ -4,6 +4,35 @@
 <meta charset="utf-8">
 <title>Death Run 3D</title>
 <link rel="stylesheet" href="TemplateData56/style.css">
+<script>
+(function () {
+  var held = {}, down = false, off = 0, cx = 0, cy = 0, raf = 0;
+  function target() { return document.querySelector("canvas") || document.body; }
+  function fire(type, x, y, dx) {
+    var t = target();
+    var e = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, movementX: dx || 0, movementY: 0, button: 0, buttons: type === "mouseup" ? 0 : 1 });
+    t.dispatchEvent(e);
+  }
+  function tick() {
+    var dir = (held.KeyD || held.ArrowRight ? 1 : 0) - (held.KeyA || held.ArrowLeft ? 1 : 0);
+    var lim = window.innerWidth * 0.3;
+    if (dir) {
+      if (!down) { cx = window.innerWidth / 2; cy = window.innerHeight * 0.7; off = 0; down = true; fire("mousedown", cx, cy, 0); }
+      var prev = off;
+      off = Math.max(-lim, Math.min(lim, off + dir * 14));
+      fire("mousemove", cx + off, cy, off - prev);
+    } else if (down) {
+      fire("mouseup", cx + off, cy, 0);
+      down = false; off = 0;
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  window.addEventListener("keydown", function (e) { if (e.isTrusted) held[e.code] = true; }, true);
+  window.addEventListener("keyup", function (e) { if (e.isTrusted) held[e.code] = false; }, true);
+  window.addEventListener("blur", function () { held = {}; });
+  raf = requestAnimationFrame(tick);
+})();
+</script>
 <script src="TemplateData56/UnityProgress.js"></script>
 <script src="Build/UnityLoader.js"></script>
 <script>
