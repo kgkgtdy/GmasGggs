@@ -24,13 +24,23 @@ function setTimeScale(value, allowGamePause) {
   if (allowGamePause) sendUnity('SetTimeScale', value);
 }
 window.InitExternEval = function () { getUnity(); };
+// Behave like an ad that finished normally, so the game's "start"/"continue" flow proceeds.
 window.Y8ExternEval = function (allowGamePause) {
-  setTimeScale('1', toBool(allowGamePause));
-  window.focus();
+  var allow = toBool(allowGamePause);
+  setTimeScale('0', allow);
+  setTimeout(function () {
+    sendUnity('AdShown', 'shown');
+    setTimeScale('1', allow);
+    window.focus();
+  }, 60);
 };
 window.Y8ExternEvalReward = function (allowGamePause) {
-  sendUnity('SetRewardCallback', 'false');
+  var allow = toBool(allowGamePause);
   sendUnity('DisableRewardLoader');
-  setTimeScale('1', toBool(allowGamePause));
-  window.focus();
+  setTimeScale('0', allow);
+  setTimeout(function () {
+    sendUnity('SetRewardCallback', 'true');
+    setTimeScale('1', allow);
+    window.focus();
+  }, 60);
 };
