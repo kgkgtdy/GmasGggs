@@ -20,5 +20,7 @@
     leaderboard: { addScore: function () {}, show: function () {} }
   };
   window.gdsdk = sdk;
+  // The game's "go to URL" action calls window.op3n; do nothing instead of opening a page.
+  window.op3n = function () { return null; };
   ev({ name: "SDK_READY", message: "Everything is ready.", status: "success" });
 })();
