@@ -44,3 +44,6 @@ window.Y8ExternEvalReward = function (allowGamePause) {
     window.focus();
   }, 60);
 };
+
+// PreventStealing: blank on purpose.
+window.PreventStealing = function () {};
