@@ -1,0 +1,14 @@
+{
+"companyName": "Extream games production",
+"productName": "Euro Cargo Transporter Truck Driver Simulator 2019",
+"dataUrl": "webglgd.data.unityweb",
+"asmCodeUrl": "webglgd.asm.code.unityweb",
+"asmMemoryUrl": "webglgd.asm.memory.unityweb",
+"asmFrameworkUrl": "webglgd.asm.framework.unityweb",
+"TOTAL_MEMORY": 268435456,
+"graphicsAPI": ["WebGL 2.0", "WebGL 1.0"],
+"webglContextAttributes": {"preserveDrawingBuffer": false},
+"backgroundUrl": "webglgd.jpg",
+"splashScreenStyle": "Dark",
+"backgroundColor": "#FFFFFF"
+}
