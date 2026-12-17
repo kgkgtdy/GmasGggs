@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundboard</title>
+<style>
+:root { --bg:#0b0d10; --card:#161a20; --card2:#1e242c; --ink:#e9eef5; --dim:#8b97a6; --hot:#ff3d5a; --acc:#ffd23f; }
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position:sticky; top:0; z-index:5; background:linear-gradient(#0b0d10 85%, transparent); padding:14px 16px 10px; }
+h1 { margin:0 0 10px; font-size:22px; letter-spacing:.5px; }
+h1 b { color:var(--hot); }
+.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+input[type=search] { flex:1 1 220px; background:var(--card); border:1px solid #2a323d; color:var(--ink); border-radius:10px; padding:10px 12px; font-size:15px; }
+.vol { display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid #2a323d; border-radius:10px; padding:8px 12px; }
+.vol input { width:150px; accent-color:var(--hot); }
+#volv { min-width:46px; text-align:right; color:var(--acc); font-weight:700; }
+button { font:inherit; color:var(--ink); }
+#stop { background:var(--hot); border:0; border-radius:10px; padding:10px 14px; font-weight:700; cursor:pointer; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.chip { background:var(--card); border:1px solid #2a323d; border-radius:999px; padding:6px 12px; cursor:pointer; color:var(--dim); }
+.chip.on { background:var(--acc); color:#111; border-color:var(--acc); font-weight:700; }
+main { padding:6px 16px 40px; }
+#count { color:var(--dim); margin:6px 2px 10px; }
+#grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; }
+.snd { background:var(--card); border:1px solid #232a33; border-radius:12px; padding:14px 10px; min-height:78px; text-align:center; cursor:pointer; display:flex; flex-direction:column; justify-content:center; gap:4px; transition:transform .06s, background .1s; }
+.snd:hover { background:var(--card2); }
+.snd:active, .snd.play { transform:scale(.96); background:var(--hot); border-color:var(--hot); }
+.snd small { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.6px; }
+.snd.play small { color:#fff; }
+.snd span { overflow-wrap:anywhere; font-weight:600; }
+#empty { color:var(--dim); padding:30px 0; text-align:center; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SOUND<b>BOARD</b></h1>
+  <div class="row">
+    <input id="q" type="search" placeholder="Search sounds..." autocomplete="off">
+    <label class="vol">Volume <input id="vol" type="range" min="0" max="400" value="100"><span id="volv">100%</span></label>
+    <button id="stop">Stop all</button>
+  </div>
+  <div class="chips" id="chips"></div>
+</header>
+<main>
+  <div id="count"></div>
+  <div id="grid"></div>
+  <div id="empty">Nothing matches that.</div>
+</main>
+<script>
+(function () {
+  var list = [], cat = "All", term = "";
+  var ctx = null, master = null, comp = null, buffers = {}, playing = [];
+  var grid = document.getElementById("grid"), chips = document.getElementById("chips");
+  var vol = document.getElementById("vol"), volv = document.getElementById("volv");
+
+  function audio() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      master = ctx.createGain();
+      comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -6; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.1;
+      master.connect(comp); comp.connect(ctx.destination);
+      setVol();
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  function setVol() {
+    var v = +vol.value / 100;
+    volv.textContent = Math.round(v * 100) + "%";
+    if (master) master.gain.value = v;
+  }
+  vol.addEventListener("input", setVol);
+
+  function load(f) {
+    if (buffers[f]) return buffers[f];
+    buffers[f] = fetch("sounds/" + f).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+      return new Promise(function (ok, no) { audio().decodeAudioData(b, ok, no); });
+    });
+    return buffers[f];
+  }
+  function play(s, el) {
+    audio();
+    el.classList.add("play");
+    load(s.f).then(function (buf) {
+      var src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(master);
+      playing.push(src);
+      src.onended = function () {
+        playing = playing.filter(function (x) { return x !== src; });
+        el.classList.remove("play");
+      };
+      src.start();
+    }).catch(function () { el.classList.remove("play"); });
+  }
+  document.getElementById("stop").addEventListener("click", function () {
+    playing.slice().forEach(function (s) { try { s.stop(); } catch (e) {} });
+    playing = [];
+    [].forEach.call(document.querySelectorAll(".snd.play"), function (e) { e.classList.remove("play"); });
+  });
+
+  function render() {
+    var t = term.trim().toLowerCase(), n = 0;
+    grid.textContent = "";
+    list.forEach(function (s) {
+      if (cat !== "All" && s.c !== cat) return;
+      if (t && s.n.toLowerCase().indexOf(t) < 0 && s.c.toLowerCase().indexOf(t) < 0) return;
+      n++;
+      var b = document.createElement("button");
+      b.className = "snd";
+      var nm = document.createElement("span"); nm.textContent = s.n;
+      var sm = document.createElement("small"); sm.textContent = s.c;
+      b.appendChild(nm); b.appendChild(sm);
+      b.addEventListener("click", function () { play(s, b); });
+      grid.appendChild(b);
+    });
+    document.getElementById("count").textContent = n + " sounds";
+    document.getElementById("empty").style.display = n ? "none" : "block";
+  }
+  function drawChips() {
+    var cats = ["All"];
+    list.forEach(function (s) { if (cats.indexOf(s.c) < 0) cats.push(s.c); });
+    chips.textContent = "";
+    cats.forEach(function (c) {
+      var b = document.createElement("button");
+      b.className = "chip" + (c === cat ? " on" : ""); b.textContent = c;
+      b.addEventListener("click", function () { cat = c; drawChips(); render(); });
+      chips.appendChild(b);
+    });
+  }
+  document.getElementById("q").addEventListener("input", function (e) { term = e.target.value; render(); });
+
+  fetch("sounds.json").then(function (r) { return r.json(); }).then(function (j) { list = j; drawChips(); render(); });
+})();
+</script>
+</body>
+</html>
