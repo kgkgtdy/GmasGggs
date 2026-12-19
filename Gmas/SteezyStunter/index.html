@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Steezy Stunter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Kaushan+Script&display=swap">
+<link rel="stylesheet" href="assets/style.bfd9fc91.css">
+
+</head>
+<body>
+<div id="app">
+  <canvas id="cv" aria-label="Steezy Stunter game view"></canvas>
+
+  <div id="hud" hidden>
+    <div class="hb" id="hScore" data-hud="score"><button class="hx" aria-label="Hide score">×</button><div id="score">0</div></div>
+    <div class="hb" id="hFlow" data-hud="flow"><button class="hx" aria-label="Hide flow meter">×</button><div id="mult">×1</div><div class="flowbar"><i id="flowfill"></i></div><span class="flowlbl">Flow</span></div>
+    <div class="hb" id="hFeed" data-hud="feed"><button class="hx" aria-label="Hide trick feed">×</button></div>
+    <div class="hb" id="hWheelie" data-hud="wheelie"><button class="hx" aria-label="Hide wheelie distance">×</button><div id="wdist">0<small>ft</small></div><div id="wbest">Best 0 ft</div></div>
+    <div class="hb" id="hSpeed" data-hud="speed"><button class="hx" aria-label="Hide speed">×</button><div id="speed">0</div><div id="speedunit">mph</div></div>
+    <div class="hb none" id="hDash" data-hud="dash"><button class="hx" aria-label="Hide ride mode display">×</button><div class="dwrap"></div></div>
+    <div class="hb" id="hGauge" data-hud="gauge"><button class="hx" aria-label="Hide angle gauge">×</button></div>
+    <div id="windchip" hidden></div>
+    <div id="tut" hidden></div>
+    <div id="hChal" class="chal" role="status" aria-live="polite" hidden><strong>Challenge completed!</strong><span id="hChalGoal"></span><div class="cr"><b id="hChalPay"></b><span id="hChalSt"></span></div></div>
+    <div id="hCombo" class="ctoast" role="status" aria-live="polite" hidden><small>New combo found!</small><b id="hComboName"></b><span id="hComboSeq"></span><i id="hComboPts"></i></div>
+    <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
+  </div>
+  <div id="hudBar" hidden><span id="hudTip">Drag anything to move it. Tap × to hide it. Tap one to resize it.</span><label class="hsz" id="hudSzWrap" hidden><b id="hudSzName">Size</b><input type="range" id="hudSize" min="50" max="200" step="5" value="100" aria-label="Size"><output id="hudSzVal">100%</output></label><button class="btn small ghost" id="hudReset">Reset layout</button><button class="btn small primary" id="hudDone">Done</button></div>
+
+  <div id="touch" hidden>
+    <div id="tBrake" class="tbtn">Brake</div>
+    <div id="tPop" class="tbtn">Pop</div>
+    <div id="tStand" class="tbtn">Seat stand</div>
+    <div id="tKnee" class="tbtn">Knee knock</div>
+    <div id="tOne" class="tbtn">One hand</div>
+    <div id="tSide" class="tbtn">Side saddle</div>
+    <div id="tCross" class="tbtn">Criss&shy;cross</div>
+    <div id="tSwitch" class="tbtn">Switch</div>
+    <div id="tFob" class="tbtn">Foot over bar</div>
+    <div id="tSurf" class="tbtn">Bike surf</div>
+    <div id="tTC" class="tbtn">TC</div>
+    <div id="tLH" class="tbtn">Brake hand</div>
+    <div id="tNH" class="tbtn">No hands</div>
+    <div id="tGas" class="tbtn"><div id="tGasFill"></div><span>Gas</span></div>
+  </div>
+
+  <section id="scrTitle" class="screen">
+    <div class="title-col">
+      <h1 class="logo" aria-label="Steezy Stunter"><span class="ln" data-split>Steezy</span><span class="ln" data-split>Stunter</span></h1>
+      <i class="slash" aria-hidden="true"></i>
+      <p class="riding">Riding the <b id="tBike">Wasp X</b> on <b id="tSpot">Beach Boulevard</b></p>
+      <p class="hol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/></svg>Happy holidays. Christmas Village is open.</p>
+      <div class="menu" id="menuMain">
+        <button class="mitem go" id="bPlay"><span>Play</span><kbd>Enter</kbd></button>
+        <button class="mitem" id="bGarage"><span>Garage</span><small>Bikes, mods, paint, your fit</small></button>
+        <button class="mitem" id="bSet"><span>Settings</span><small>Sound, units, HUD layout</small></button>
+        <button class="mitem" id="bHelp"><span>How to ride</span><small>Controls and tricks</small></button>
+      </div>
+      
+      <div class="menu modes" id="menuModes" hidden>
+        <p class="mhead">Choose a mode</p>
+        <button class="mitem mode" id="bFree"><span>Free ride</span><small>Ride, wheelie and rack up points</small></button>
+        <button class="mitem mode" id="bJump"><span>Jump Trails</span><small>Endless motocross trails: smooth jumps and flips</small></button>
+        <button class="mitem mode" id="bChase"><span>Cop Chase</span><small>Ride past the patrol car, then outrun it</small></button>
+        <button class="mitem back" id="bModesBack"><span>Back</span><kbd>Esc</kbd></button>
+      </div>
+      <div class="menu modes" id="menuJT" hidden>
+        <p class="mhead">Jump Trails · pick a track</p>
+        <button class="mitem mode" id="bJTDirt"><span>Dirt</span><small>Ridgeback MX Park: packed dirt jumps that never end</small></button>
+        <button class="mitem mode" id="bJTSnow"><span>Snow</span><small>Frostline: snow-covered jumps that never end</small></button>
+        <button class="mitem back" id="bJTBack"><span>Back</span><kbd>Esc</kbd></button>
+      </div>
+      <div class="spots" id="spots"></div>
+      <div class="tstats"><div><span>Cash</span><b class="cashv" id="tCash">$0</b></div><div><span>Best score</span><b id="tBestS">0</b></div><div><span>Longest wheelie</span><b id="tBestW">0 ft</b></div></div>
+    </div>
+  </section>
+
+  <section id="garage" hidden>
+    <div class="gname" id="gName"><b id="gNameB">Wasp X</b><span id="gNameS"></span></div>
+    <div id="mech" hidden><span id="mechTxt"></span></div>
+    <div class="gpanel">
+      <div class="ghead"><h2>Garage</h2><span class="cashchip" id="gCash">$0</span><button class="btn small primary" id="gRide">Ride</button></div>
+      <div class="gslots" id="gSlots" aria-label="Saved builds"><span>Builds</span><div class="slotset" id="slotSet"></div><button class="slotact" id="slotSave">Save</button><button class="slotact" id="slotLoad">Load</button></div>
+      <div class="dcard" id="gDaily" aria-label="Daily challenge"><div class="dk"><span>Daily challenge</span><em id="gdPay"></em></div><b id="gdGoal"></b><button class="btn small primary" id="gdBtn">Accept</button><span class="dp" id="gdProg"></span><div class="dbar"><i id="gdBar"></i></div><span class="dm" id="gdMeta"></span></div>
+      <div class="gtabs" role="tablist">
+        <button role="tab" data-tab="bikes" aria-selected="true">Bikes</button>
+        <button role="tab" data-tab="mods" aria-selected="false">Mods</button>
+        <button role="tab" data-tab="paint" aria-selected="false">Paint</button>
+        <button role="tab" data-tab="rider" aria-selected="false">Rider</button>
+        <i class="ink" aria-hidden="true"></i>
+      </div>
+      <div class="gbody" id="gBody"></div>
+      <div class="gfoot">
+        <button class="btn small" id="gRand">Random paint</button>
+        <button class="btn small" id="gReset">Factory paint</button>
+        <button class="btn small primary" id="gBack">Save build</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="scrSet" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2>Settings</h2>
+      <div class="setnav">
+        <button class="navitem" id="bExtras"><b>Extras</b><span>Redeem a promo code</span></button>
+        <button class="navitem" id="bCredits"><b>Credits</b><span>Who made the game</span></button>
+      </div>
+      <div class="set">
+        <span>Ghost of your best run</span>
+        <div class="seg" id="segGhost"><button data-v="on">Show</button><button data-v="off">Hide</button></div>
+        <span>Units</span>
+        <div class="seg" id="segUnits"><button data-v="imperial">mph and feet</button><button data-v="metric">km/h and meters</button></div>
+        <span>Graphics</span>
+        <div class="seg" id="segGfx"><button data-v="enhanced">Enhanced</button><button data-v="classic">Classic</button></div>
+        <span>Detail</span>
+        <div class="seg" id="segQual"><button data-v="high">Sharp</button><button data-v="low">Fast</button></div>
+        <label for="rSfx">Bike sound</label><input id="rSfx" type="range" min="0" max="1" step="0.05">
+        <label for="rMus">Music</label><input id="rMus" type="range" min="0" max="1" step="0.05">
+        <span>Time of day</span>
+        <div class="seg" id="segTod"><button data-v="map">Each map's own</button><button data-v="custom">Set my own</button></div>
+        <label for="rTod">Day to night</label><input id="rTod" type="range" min="0" max="100" step="5">
+        <label for="rCam">Bar cam intensity</label><input id="rCam" type="range" min="0" max="100" step="5">
+        <span>Snowfall</span>
+        <div class="seg" id="segSnow"><button data-v="on">On</button><button data-v="off">Off</button></div>
+        <span>Seat stand (W, ↑)</span><div class="seg tmode" data-k="stand"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Knee knock (S, ↓)</span><div class="seg tmode" data-k="knee"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Side saddle (F)</span><div class="seg tmode" data-k="side"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Crisscross (C)</span><div class="seg tmode" data-k="cross"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Foot over bar (V)</span><div class="seg tmode" data-k="fob"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Bike surf (G)</span><div class="seg tmode" data-k="surf"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>One-hander (E)</span><div class="seg tmode" data-k="oh"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>Brake hand off (Q)</span><div class="seg tmode" data-k="lh"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>No-hander (R)</span><div class="seg tmode" data-k="nh"><button data-v="hold">Hold</button><button data-v="toggle">Toggle</button></div>
+        <span>HUD</span>
+        <div class="row"><button class="btn small" id="bHud">Customize HUD</button></div>
+      </div>
+      <div class="row"><button class="btn primary" data-back>Done</button></div>
+    </div>
+  </section>
+
+  <section id="scrExtras" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2>Extras</h2>
+      <p class="lead">Have a promo code? Enter it below.</p>
+      <form class="coderow" id="codeForm" autocomplete="off" novalidate>
+        <input id="codeIn" type="text" maxlength="16" spellcheck="false" autocapitalize="characters" autocomplete="off" placeholder="ENTER CODE" aria-label="Promo code" aria-describedby="codeMsg">
+        <button class="btn primary" id="bRedeem" type="submit">Redeem</button>
+      </form>
+      <p id="codeMsg" class="codemsg" role="status" aria-live="polite"></p>
+      <div class="row"><button class="btn" id="bExtrasBack">Back</button></div>
+    </div>
+  </section>
+
+  <section id="scrCredits" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2>Credits</h2>
+      <div class="credits">
+        <p class="crrole">Created and owned by</p>
+        <p class="crname">steezystuntergame</p>
+        <p class="crsub">TikTok · @steezystuntergame</p>
+      </div>
+      <div class="row"><button class="btn" id="bCreditsBack">Back</button></div>
+    </div>
+  </section>
+
+  <section id="scrNews" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2>New update</h2>
+      <p>This update brings a few bug fixes, but it also had to reset every player's progress. Your cash, bikes, upgrades, paint, builds, rider, records, ghosts, combos and daily streak are back to the start. Your settings are kept.</p>
+      <p>Sorry for the restart. Here's $5,000 to help you get started again.</p>
+      <div class="row"><button class="btn primary" id="bNewsOk">OK, accept $5,000</button></div>
+    </div>
+  </section>
+
+  <section id="scrHelp" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2>How to ride</h2>
+      <p>A wheelie is a balance between gas and gravity. Gas lifts the front, letting off lets it fall. The gauge at the top shows your angle: keep the needle in the white band.</p>
+      <div class="keys">
+        <span><kbd>D</kbd> <kbd>→</kbd></span><span>Gas. The torque is instant, so tap it.</span>
+        <span><kbd>A</kbd> <kbd>←</kbd></span><span>Brake. In a wheelie it is the rear brake, and it drops the nose.</span>
+        <span><kbd>Space</kbd></span><span>Pop. Pull on the bars to snap the front up. Only from both wheels on the ground.</span>
+        <span><kbd>W</kbd> <kbd>↑</kbd></span><span>Seat stand. Hold it in a wheelie to stand on the seat. Points ×2.5.</span>
+        <span><kbd>S</kbd> <kbd>↓</kbd></span><span>Knee knock. One knee goes down on the seat. Points ×1.8.</span>
+        <span><kbd>X</kbd></span><span>Knee switch in a knee knock. In a seat stand it's a foot swap: the foot on the seat and the free foot trade places and stay that way. Tap fast for tip-taps. In side saddle it's a side switch: a hop over the seat to the brake-handle side, and press again to hop back.</span>
+        <span><kbd>F</kbd></span><span>Side saddle. Hold it in a wheelie: the left leg swings over to your side and drops to the road while the right foot stays on its peg. Points ×2.2.</span>
+        <span><kbd>V</kbd></span><span>Foot over bar. A little hop and you land sitting side-saddle: your leg up and over the handlebar, and the other one lifts over the middle of the seat onto your peg. Points ×2.6. Press it from a seat stand and you drop straight into it.</span>
+        <span><kbd>G</kbd></span><span>Bike surf. Up on the seat, both feet on it, hands off and arms out for balance. No gas and no brakes while you surf. Points ×3.5.</span>
+        <span><kbd>E</kbd></span><span>Throttle hand off, on or off. Tap it once and your right hand lets go every time you wheelie, alone or with a seat stand or knee knock. No gas while it is off, so balance it with the brake. Tap again to grab the bar. Points ×1.6.</span>
+        <span><kbd>Q</kbd></span><span>Brake hand off, on or off. Needs the foot brake kit from the shop, so your foot works the rear brake while that hand is free.</span>
+        <span><kbd>R</kbd></span><span>No-hander, on or off. Both hands off the bars. Needs the foot brake kit. Brakes only, no gas, until you put a hand back. Points ×3.</span>
+        <span><kbd>A</kbd> held, on the ground</span><span>Stoppie. With both wheels down the brake works the front. Tap it to slow down; hold it hard for a moment and the rear comes up. Ease off and gravity sets it back down. Between 10:30 and 11 o'clock the bike starts tipping forward by itself, and past that you go over the bars. No gas in a stoppie, the brake is all you have.</span>
+        <span><kbd>=</kbd> <kbd>-</kbd> or <kbd>1</kbd>–<kbd>3</kbd></span><span>Ride mode up or down (eco, sport and the rest, different on each bike). You can also tap the buttons on the display at the side of the screen.</span>
+        <span><kbd>T</kbd></span><span>Traction control, on or off. Full acceleration on any bike without the front ever coming up.</span>
+        <span><kbd>R</kbd> after a crash</span><span>Ride again</span>
+        <span><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pause</span>
+        <span><kbd>M</kbd></span><span>Mute</span>
+      </div>
+      <p>Drop it back far enough on a one-hander and your loose hand drags on the road. That is a hand drag, and it doubles your points while it lasts. Lean a no-hander back far enough and both hands drag: a double hand drag.</p>
+      <p>When the back of the bike scrapes, a 1.5 second clock starts under the gauge. Drag it inside that time and bring it down with the brake. Touch the gas while it is dragging, or let the clock run out, and you loop out.</p>
+      <div class="row"><button class="btn primary" data-back>Got it</button></div>
+    </div>
+  </section>
+
+  <section id="scrPause" class="screen panel-wrap" hidden>
+    <div class="panel" style="max-width:380px">
+      <h2>Paused</h2>
+      <div class="menu">
+        <button class="btn primary" id="bResume">Keep riding</button>
+        <button class="btn" id="bRestart">Ride again</button>
+        <button class="btn" id="bRideOut">Join a ride out</button>
+        <button class="btn" id="bPSet">Settings</button>
+        <button class="btn ghost" id="bQuit">Main menu</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="scrEnd" class="screen panel-wrap" hidden>
+    <div class="panel">
+      <h2 id="endTitle">Looped out</h2>
+      <div class="row"><span class="bigstat" id="endStat">0</span><span class="stamp" id="endStamp" hidden>New best</span><span class="earn" id="endCash">+$0</span></div>
+      <p id="endSub"></p>
+      <canvas id="endGraph" width="560" height="190" aria-label="Your last seconds: wheelie angle, gas and brake"></canvas>
+      <p class="tip" id="endTip"></p>
+      <div class="row"><button class="btn primary" id="bAgain">Ride again</button><button class="btn" id="bEndGarage">Garage</button><button class="btn ghost" id="bMenu">Main menu</button></div>
+    </div>
+  </section>
+
+  <div id="wipe" aria-hidden="true"><i></i></div>
+  <div id="rotate">Turn your phone sideways to ride.</div>
+</div>
+<script data-sg src="assets/sg.13c884f3.js"></script>
+<script data-sg src="assets/game.12111bdb.js"></script>
+
+</body>
+</html>
