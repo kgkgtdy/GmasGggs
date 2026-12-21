@@ -12,10 +12,9 @@ body{display:flex;flex-direction:column;background:radial-gradient(900px 500px a
 header{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
 header img{height:34px;background:#fff;border-radius:9px;padding:3px 6px}
 header b{font-size:17px;margin-right:auto}
-button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+button,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
 button{cursor:pointer}
 button:hover{border-color:var(--a)}
-select{max-width:42vw}
 #settings{display:none;gap:8px;flex-direction:column;padding:12px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
 #settings.open{display:flex}
 #settings input{width:100%;margin-top:4px}
@@ -38,18 +37,13 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
 <header>
   <img id="logo" alt="AI">
   <b>AI Chat</b>
-  <select id="model" aria-label="Model">
-    <option value="gpt-oss:20b">GPT-OSS 20B</option>
-    <option value="gemma4:31b">Gemma 4</option>
-    <option value="mistral-Nemo-Instruct-2407">Mistral Nemo</option>
-  </select>
   <button id="new" type="button">New chat</button>
   <button id="gear" type="button" title="Settings">&#9881;</button>
 </header>
 <div id="settings">
   <label>Endpoint URL<input id="url" spellcheck="false"></label>
-  <label>Your LLM7 token (optional, saved only in this browser)<input id="key" type="password" autocomplete="off"></label>
-  <span>Free use is limited. If you run out, wait, or add your own free token from token.llm7.io.</span>
+  <label>Your Pollinations key (optional, saved only in this browser)<input id="key" type="password" autocomplete="off"></label>
+  <span>Free use is 1 reply every 45 seconds per network. A key from enter.pollinations.ai removes that wait.</span>
 </div>
 <div id="log"><div class="wrap" id="wrap"></div></div>
 <form id="form">
@@ -58,7 +52,8 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
 </form>
 <script>
 (function () {
-  var DEFAULT_URL = "https://api.llm7.io/v1/chat/completions";
+  var DEFAULT_URL = "https://text.pollinations.ai/openai";
+  var KEY_URL = "https://gen.pollinations.ai/v1/chat/completions";
   var SYSTEM = "You are a friendly, helpful chat assistant on a games website. Keep answers clear and appropriate for students.";
   var $ = function (id) { return document.getElementById(id); };
   var wrap = $("wrap"), log = $("log"), input = $("input"), send = $("send");
@@ -67,12 +62,10 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
   function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
   $("logo").src = new URL("logo.png", document.baseURI).href;
-  $("url").value = load("aichat-url", DEFAULT_URL);
-  $("key").value = load("aichat-key", "");
-  $("model").value = load("aichat-model", "gpt-oss:20b");
-  $("url").onchange = function () { this.value = this.value.trim() || DEFAULT_URL; save("aichat-url", this.value); };
-  $("key").onchange = function () { this.value = this.value.trim(); save("aichat-key", this.value); };
-  $("model").onchange = function () { save("aichat-model", this.value); };
+  $("url").value = load("aichat-p-url", DEFAULT_URL);
+  $("key").value = load("aichat-p-key", "");
+  $("url").onchange = function () { this.value = this.value.trim() || DEFAULT_URL; save("aichat-p-url", this.value); };
+  $("key").onchange = function () { this.value = this.value.trim(); save("aichat-p-key", this.value); };
   $("gear").onclick = function () { $("settings").classList.toggle("open"); };
 
   function render(el, text) {
@@ -112,23 +105,25 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
     var mine = controller = new AbortController();
     send.textContent = "Stop";
     try {
-      var res = await fetch($("url").value, {
+      var key = $("key").value, url = $("url").value;
+      if (key && url === DEFAULT_URL) url = KEY_URL;
+      var headers = { "Content-Type": "application/json" };
+      if (key) headers.Authorization = "Bearer " + key;
+      var res = await fetch(url, {
         method: "POST",
         signal: mine.signal,
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ($("key").value || "unused") },
+        headers: headers,
         body: JSON.stringify({
-          model: $("model").value,
+          model: key ? "openai" : "openai-fast",
           stream: true,
           messages: [{ role: "system", content: SYSTEM }].concat(history.slice(-20))
         })
       });
       if (!res.ok) {
         var info = await res.json().catch(function () { return {}; });
-        if (res.status === 429) {
-          var wait = +((info.error && info.error.retry_after) || res.headers.get("retry-after") || 0);
-          throw new Error("Free limit reached" + (wait ? ". Try again in about " + Math.ceil(wait / 60) + " min" : "") + ", or add your own token in settings (gear button).");
-        }
-        throw new Error((info.error && info.error.message) || "The AI server said " + res.status + ".");
+        var msg = (info.error && info.error.message) || "";
+        if (res.status === 402 || res.status === 429) throw new Error(msg.split(", or get")[0] || "Free limit reached. Wait a bit and try again.");
+        throw new Error(msg ? "Pollinations error: " + msg : "The AI server said " + res.status + ".");
       }
       var show = function (piece) {
         reply += piece;
@@ -156,7 +151,7 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
           });
         }
       }
-      if (!reply) throw new Error("The AI sent back an empty answer. Try again or pick another model.");
+      if (!reply) throw new Error("The AI sent back an empty answer. Try again.");
       history.push({ role: "assistant", content: reply });
     } catch (e) {
       if (mine !== controller) return;
