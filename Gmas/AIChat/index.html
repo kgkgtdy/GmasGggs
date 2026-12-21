@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Chat</title>
+<style>
+:root{--bg:#070a1c;--panel:#10163a;--line:#27306b;--ink:#eef1ff;--dim:#8f9ad1;--a:#08c6ff;--b:#1836f0;--c:#a40bff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;background:radial-gradient(900px 500px at 100% 0,#2a0f6a 0,transparent 60%),radial-gradient(700px 500px at 0 100%,#05386b 0,transparent 60%),var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+header img{height:34px;background:#fff;border-radius:9px;padding:3px 6px}
+header b{font-size:17px;margin-right:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+button{cursor:pointer}
+button:hover{border-color:var(--a)}
+select{max-width:42vw}
+#settings{display:none;gap:8px;flex-direction:column;padding:12px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
+#settings.open{display:flex}
+#settings input{width:100%;margin-top:4px}
+#log{flex:1;overflow-y:auto;padding:18px 14px}
+.wrap{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:linear-gradient(120deg,var(--b),var(--c));border-bottom-right-radius:4px}
+.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.err{align-self:center;background:#3a1030;border:1px solid #a3356d;font-size:14px}
+pre{white-space:pre;overflow-x:auto;background:#04061180;border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0;font:13px/1.45 ui-monospace,monospace}
+#empty{text-align:center;color:var(--dim);margin-top:12vh}
+#empty h1{margin:0 0 14px;font-size:30px;background:linear-gradient(90deg,var(--a),var(--c));-webkit-background-clip:text;background-clip:text;color:transparent}
+#empty button{margin:4px}
+form{display:flex;gap:8px;max-width:808px;width:100%;margin:0 auto;padding:10px 14px 14px}
+textarea{flex:1;resize:none;height:46px;max-height:160px}
+#send{background:linear-gradient(120deg,var(--a),var(--b));border:0;font-weight:700;min-width:80px}
+</style>
+</head>
+<body>
+<header>
+  <img id="logo" alt="AI">
+  <b>AI Chat</b>
+  <select id="model" aria-label="Model">
+    <option value="gpt-oss:20b">GPT-OSS 20B</option>
+    <option value="gemma4:31b">Gemma 4</option>
+    <option value="mistral-Nemo-Instruct-2407">Mistral Nemo</option>
+  </select>
+  <button id="new" type="button">New chat</button>
+  <button id="gear" type="button" title="Settings">&#9881;</button>
+</header>
+<div id="settings">
+  <label>Endpoint URL<input id="url" spellcheck="false"></label>
+  <label>Your LLM7 token (optional, saved only in this browser)<input id="key" type="password" autocomplete="off"></label>
+  <span>Free use is limited. If you run out, wait, or add your own free token from token.llm7.io.</span>
+</div>
+<div id="log"><div class="wrap" id="wrap"></div></div>
+<form id="form">
+  <textarea id="input" placeholder="Ask anything..." autofocus></textarea>
+  <button id="send">Send</button>
+</form>
+<script>
+(function () {
+  var DEFAULT_URL = "https://api.llm7.io/v1/chat/completions";
+  var SYSTEM = "You are a friendly, helpful chat assistant on a games website. Keep answers clear and appropriate for students.";
+  var $ = function (id) { return document.getElementById(id); };
+  var wrap = $("wrap"), log = $("log"), input = $("input"), send = $("send");
+  var history = [], controller = null;
+  function load(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  $("logo").src = new URL("logo.png", document.baseURI).href;
+  $("url").value = load("aichat-url", DEFAULT_URL);
+  $("key").value = load("aichat-key", "");
+  $("model").value = load("aichat-model", "gpt-oss:20b");
+  $("url").onchange = function () { this.value = this.value.trim() || DEFAULT_URL; save("aichat-url", this.value); };
+  $("key").onchange = function () { this.value = this.value.trim(); save("aichat-key", this.value); };
+  $("model").onchange = function () { save("aichat-model", this.value); };
+  $("gear").onclick = function () { $("settings").classList.toggle("open"); };
+
+  function render(el, text) {
+    el.textContent = "";
+    text.split("```").forEach(function (part, i) {
+      if (i % 2) {
+        var pre = document.createElement("pre");
+        pre.textContent = part.replace(/^[\w+-]*\n/, "").replace(/\n$/, "");
+        el.appendChild(pre);
+      } else if (part) el.appendChild(document.createTextNode(part.replace(/\*\*(.+?)\*\*/g, "$1")));
+    });
+  }
+  function bubble(cls, text) {
+    var el = document.createElement("div");
+    el.className = "msg " + cls;
+    render(el, text);
+    wrap.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function empty() {
+    wrap.innerHTML = '<div id="empty"><h1>What\'s up?</h1></div>';
+    ["Tell me a joke", "Quiz me on something", "Give me a game idea"].forEach(function (t) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = t;
+      b.onclick = function () { ask(t); };
+      $("empty").appendChild(b);
+    });
+  }
+
+  async function ask(text) {
+    if (controller || !text) return;
+    if ($("empty")) wrap.innerHTML = "";
+    bubble("user", text);
+    history.push({ role: "user", content: text });
+    var out = bubble("bot", "..."), reply = "";
+    var mine = controller = new AbortController();
+    send.textContent = "Stop";
+    try {
+      var res = await fetch($("url").value, {
+        method: "POST",
+        signal: mine.signal,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ($("key").value || "unused") },
+        body: JSON.stringify({
+          model: $("model").value,
+          stream: true,
+          messages: [{ role: "system", content: SYSTEM }].concat(history.slice(-20))
+        })
+      });
+      if (!res.ok) {
+        var info = await res.json().catch(function () { return {}; });
+        if (res.status === 429) {
+          var wait = +((info.error && info.error.retry_after) || res.headers.get("retry-after") || 0);
+          throw new Error("Free limit reached" + (wait ? ". Try again in about " + Math.ceil(wait / 60) + " min" : "") + ", or add your own token in settings (gear button).");
+        }
+        throw new Error((info.error && info.error.message) || "The AI server said " + res.status + ".");
+      }
+      var show = function (piece) {
+        reply += piece;
+        var stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        render(out, reply);
+        if (stick) log.scrollTop = log.scrollHeight;
+      };
+      if ((res.headers.get("content-type") || "").indexOf("event-stream") < 0) {
+        var data = await res.json();
+        show(data.choices[0].message.content || "");
+      } else {
+        var reader = res.body.getReader(), dec = new TextDecoder(), buf = "";
+        for (;;) {
+          var step = await reader.read();
+          if (step.done) break;
+          buf += dec.decode(step.value, { stream: true });
+          var lines = buf.split("\n");
+          buf = lines.pop();
+          lines.forEach(function (line) {
+            if (line.indexOf("data:") !== 0) return;
+            try {
+              var d = JSON.parse(line.slice(5)).choices[0].delta.content;
+              if (d) show(d);
+            } catch (e) {}
+          });
+        }
+      }
+      if (!reply) throw new Error("The AI sent back an empty answer. Try again or pick another model.");
+      history.push({ role: "assistant", content: reply });
+    } catch (e) {
+      if (mine !== controller) return;
+      if (reply) history.push({ role: "assistant", content: reply });
+      else { out.remove(); history.pop(); if (!input.value) input.value = text; }
+      if (e.name !== "AbortError") bubble("err", e.message);
+    } finally {
+      if (mine === controller) { controller = null; send.textContent = "Send"; }
+    }
+  }
+
+  $("form").onsubmit = function (e) {
+    e.preventDefault();
+    if (controller) { controller.abort(); return; }
+    var text = input.value.trim();
+    input.value = "";
+    ask(text);
+  };
+  input.onkeydown = function (e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!controller) $("form").requestSubmit(); }
+  };
+  $("new").onclick = function () {
+    if (controller) controller.abort();
+    controller = null; send.textContent = "Send"; history = []; input.value = "";
+    empty();
+  };
+  empty();
+})();
+</script>
+</body>
+</html>
