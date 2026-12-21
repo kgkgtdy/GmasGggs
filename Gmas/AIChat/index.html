@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Chat</title>
+<title>Al Chat</title>
 <style>
 :root{--bg:#070a1c;--panel:#10163a;--line:#27306b;--ink:#eef1ff;--dim:#8f9ad1;--a:#08c6ff;--b:#1836f0;--c:#a40bff}
 *{box-sizing:border-box}
@@ -37,7 +37,7 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
 <body>
 <header>
   <img id="logo" alt="AI">
-  <b>AI Chat</b>
+  <b>Al Chat</b>
   <select id="model" aria-label="Model">
     <option value="Llama-3.2-1B-Instruct">Llama 3.2 1B (balanced)</option>
     <option value="SmolLM2-360M-Instruct">SmolLM2 (small, fastest)</option>
@@ -54,7 +54,7 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
 <script>
 (function () {
   var LIB = "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm";
-  var SYSTEM = "You are a friendly, helpful chat assistant on a games website. Keep answers clear and appropriate for students.";
+  var SYSTEM = "You are Al, a friendly, helpful chat assistant on a games website. Keep answers clear and appropriate for students.";
   var $ = function (id) { return document.getElementById(id); };
   var wrap = $("wrap"), log = $("log"), input = $("input"), send = $("send");
   var history = [], job = null, engine = null, worker = null, loaded = "", f16 = false;
