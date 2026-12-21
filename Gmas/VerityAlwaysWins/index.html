@@ -148,9 +148,34 @@ body {
 	}
 }());
 </script>
+		<script>
+// Mouse lock: the game says when it wants the cursor (weblock.gd). Browsers only grant it
+// on a click or key press, so lock then.
+(function () {
+	var canvas = document.getElementById('canvas');
+	var wanted = false;
+	function lock() {
+		if (!canvas.requestPointerLock) return;
+		try {
+			var p = canvas.requestPointerLock();
+			if (p && p.catch) p.catch(function () {});
+		} catch (e) {}
+	}
+	window.verityLock = function (on) {
+		wanted = on;
+		if (on) lock();
+		else if (document.pointerLockElement) document.exitPointerLock();
+	};
+	function retry(e) {
+		if (wanted && !document.pointerLockElement && e.key !== 'Escape') lock();
+	}
+	window.addEventListener('mousedown', retry, true);
+	window.addEventListener('keydown', retry, true);
+}());
+</script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args": [], "canvasResizePolicy": 2, "executable": "index", "experimentalVK": false, "focusCanvas": true, "gdextensionLibs": [], "fileSizes": {"index.pck": 128063400, "index.wasm": 39514754}, "serviceWorker": ""};
+const GODOT_CONFIG = {"args": [], "canvasResizePolicy": 2, "executable": "index", "experimentalVK": false, "focusCanvas": true, "gdextensionLibs": [], "fileSizes": {"index.pck": 128064060, "index.wasm": 39514754}, "serviceWorker": ""};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
