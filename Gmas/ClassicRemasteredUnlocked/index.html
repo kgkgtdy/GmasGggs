@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en-us">
+
+<head>
+    <base href="https://cdn.jsdelivr.net/gh/genizy/web-port@main/baldi-remaster/">
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Baldi's Basics Classic Remastered (Unlocked)</title>
+    <style>
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            border: 0;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            background: #231F20;
+        }
+
+        #unity-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="loading-text" style="color: white; font-size: 48px; font-family: cursive; text-align: center; margin-top: 20px;"> LOADING... </div>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <script>
+// Unlocked BBCR: every profile's save gets every unlock flag set.
+(function () {
+  "use strict";
+  // Separate save database, so the normal BBCR keeps its own progress.
+  var realOpen = indexedDB.open.bind(indexedDB);
+  indexedDB.open = function (name, ver) {
+    if (name === "/idbfs") name = "/idbfs-bbcr-unlocked";
+    return ver === undefined ? realOpen(name) : realOpen(name, ver);
+  };
+
+  function xt(a) { return ((a << 1) ^ (a & 128 ? 27 : 0)) & 255; }
+  function mul(a, b) { var r = 0; while (b) { if (b & 1) r ^= a; a = xt(a); b >>= 1; } return r; }
+  var S = [], Si = [], p = 1, q = 1;
+  function rl(x, n) { return ((x << n) | (x >> (8 - n))) & 255; }
+  do {
+    p = p ^ xt(p);
+    q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9;
+    S[p] = (q ^ rl(q, 1) ^ rl(q, 2) ^ rl(q, 3) ^ rl(q, 4) ^ 99) & 255;
+  } while (p !== 1);
+  S[0] = 99;
+  S.forEach(function (v, i) { Si[v] = i; });
+
+  function expand(key) {
+    var w = Array.from(key), rcon = 1, i, t;
+    for (i = 8; i < 120; i++) {
+      t = w.slice(4 * i - 4, 4 * i);
+      if (i % 8 === 0) { t = [S[t[1]] ^ rcon, S[t[2]], S[t[3]], S[t[0]]]; rcon = xt(rcon); }
+      else if (i % 8 === 4) t = t.map(function (b) { return S[b]; });
+      for (var j = 0; j < 4; j++) w.push(w[4 * (i - 8) + j] ^ t[j]);
+    }
+    return w;
+  }
+  var SHIFT = [0, 1, 3, 4];
+  function block(inp, w, dec) {
+    var s = Array.from(inp), r, c, i;
+    function add(n) { for (i = 0; i < 32; i++) s[i] ^= w[n * 32 + i]; }
+    function subShift() {
+      var o = s.slice();
+      for (c = 0; c < 8; c++) for (r = 0; r < 4; r++) {
+        var from = (c + (dec ? 8 - SHIFT[r] : SHIFT[r])) % 8;
+        s[4 * c + r] = (dec ? Si : S)[o[4 * from + r]];
+      }
+    }
+    function mix(m) {
+      for (c = 0; c < 8; c++) {
+        var a = s.slice(4 * c, 4 * c + 4);
+        for (r = 0; r < 4; r++)
+          s[4 * c + r] = mul(a[r], m[0]) ^ mul(a[(r + 1) % 4], m[1]) ^ mul(a[(r + 2) % 4], m[2]) ^ mul(a[(r + 3) % 4], m[3]);
+      }
+    }
+    if (!dec) {
+      add(0);
+      for (var n = 1; n <= 14; n++) { subShift(); if (n < 14) mix([2, 3, 1, 1]); add(n); }
+    } else {
+      add(14);
+      for (var k = 13; k >= 0; k--) { subShift(); add(k); if (k > 0) mix([14, 11, 13, 9]); }
+    }
+    return s;
+  }
+
+  function sha1(data) {
+    var len = data.length, n = ((len + 8) >> 6) + 1, M = new Int32Array(n * 16), i;
+    for (i = 0; i < len; i++) M[i >> 2] |= data[i] << (24 - (i % 4) * 8);
+    M[len >> 2] |= 128 << (24 - (len % 4) * 8);
+    M[n * 16 - 1] = len * 8;
+    var h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], W = new Int32Array(80);
+    for (var o = 0; o < n * 16; o += 16) {
+      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+      for (i = 0; i < 80; i++) {
+        var x = i < 16 ? M[o + i] : W[i - 3] ^ W[i - 8] ^ W[i - 14] ^ W[i - 16];
+        W[i] = i < 16 ? x : (x << 1) | (x >>> 31);
+        var f = i < 20 ? (b & c) | (~b & d) : i < 40 ? b ^ c ^ d : i < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
+        var k = i < 20 ? 0x5a827999 : i < 40 ? 0x6ed9eba1 : i < 60 ? 0x8f1bbcdc : 0xca62c1d6;
+        var t = (((a << 5) | (a >>> 27)) + f + e + k + W[i]) | 0;
+        e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t;
+      }
+      h = [(h[0] + a) | 0, (h[1] + b) | 0, (h[2] + c) | 0, (h[3] + d) | 0, (h[4] + e) | 0];
+    }
+    var out = [];
+    h.forEach(function (v) { out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); });
+    return out;
+  }
+  function pbkdf2(pass, salt) {
+    var key = Array.from(new TextEncoder().encode(pass));
+    if (key.length > 64) key = sha1(key);
+    var ip = [], op = [], i, out = [];
+    for (i = 0; i < 64; i++) { ip[i] = (key[i] || 0) ^ 54; op[i] = (key[i] || 0) ^ 92; }
+    function hmac(m) { return sha1(op.concat(sha1(ip.concat(m)))); }
+    for (var blockNo = 1; out.length < 32; blockNo++) {
+      var u = hmac(Array.from(salt).concat([0, 0, 0, blockNo])), t = u.slice();
+      for (var r = 1; r < 1000; r++) { u = hmac(u); for (i = 0; i < 20; i++) t[i] ^= u[i]; }
+      out = out.concat(t);
+    }
+    return out.slice(0, 32);
+  }
+
+  function decrypt(b64, name) {
+    var b = Array.from(atob(b64.trim()), function (c) { return c.charCodeAt(0); });
+    var w = expand(pbkdf2(name, b.slice(0, 32))), prev = b.slice(32, 64), out = [];
+    for (var i = 64; i < b.length; i += 32) {
+      var x = b.slice(i, i + 32), d = block(x, w, true);
+      for (var j = 0; j < 32; j++) out.push(d[j] ^ prev[j]);
+      prev = x;
+    }
+    return new TextDecoder().decode(new Uint8Array(out.slice(0, out.length - out[out.length - 1])));
+  }
+  function encrypt(text, name) {
+    var salt = Array.from(crypto.getRandomValues(new Uint8Array(32)));
+    var iv = Array.from(crypto.getRandomValues(new Uint8Array(32)));
+    var data = Array.from(new TextEncoder().encode(text)), pad = 32 - (data.length % 32), i;
+    for (i = 0; i < pad; i++) data.push(pad);
+    var w = expand(pbkdf2(name, salt)), prev = iv, out = salt.concat(iv);
+    for (i = 0; i < data.length; i += 32) {
+      prev = block(prev.map(function (v, j) { return v ^ data[i + j]; }), w, false);
+      out = out.concat(prev);
+    }
+    return btoa(String.fromCharCode.apply(null, out));
+  }
+
+  function unlocked(old) {
+    var d = old || { saveVersion: 0, gamesSinceError: 0, errorCount: 0, reduceFlashing: false };
+    d.achievementData = { found: new Array(16).fill(true) };
+    d.classicWon = d.partyWon = d.demoWon = d.glitchWon = d.bossSeen = true;
+    d.flags = new Array(6).fill(true);
+    return d;
+  }
+
+  window.bbcrHookFS = function (FS) {
+    var done = {}, busy = false;
+    var stat = FS.stat, lstat = FS.lstat, open = FS.open;
+    function ensure(path) {
+      if (busy || typeof path !== "string") return;
+      var m = /\/PlayerFile_([^\/]*)\.sav$/.exec(path);
+      if (!m || done[path]) return;
+      busy = true;
+      try {
+        var old = null;
+        try { old = JSON.parse(decrypt(FS.readFile(path, { encoding: "utf8" }), m[1])); } catch (e) {}
+        FS.writeFile(path, encrypt(JSON.stringify(unlocked(old)), m[1]));
+        done[path] = true;
+      } catch (e) { console.warn("unlock failed", e); }
+      busy = false;
+    }
+    FS.stat = function (p) { ensure(p); return stat.apply(FS, arguments); };
+    FS.lstat = function (p) { ensure(p); return lstat.apply(FS, arguments); };
+    FS.open = function (p) { ensure(p); return open.apply(FS, arguments); };
+  };
+})();
+</script>
+    <script src="Build/WebGL.loader.js"></script>
+    <script>
+        if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+            var meta = document.createElement('meta');
+            meta.name = 'viewport';
+            meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+            document.getElementsByTagName('head')[0].appendChild(meta);
+        }
+        const loadingText = document.querySelector("#loading-text");
+        let totalBytes = 0;
+        let loadedBytes = 0;
+
+        function formatSize(bytes) {
+            if (bytes > 1024 * 1024 * 1024) {
+                return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+            } else if (bytes > 1024 * 1024) {
+                return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+            } else if (bytes > 1024) {
+                return (bytes / 1024).toFixed(2) + " KB";
+            } else {
+                return bytes + " B";
+            }
+        }
+        async function getSize(url) {
+            try {
+                const res = await fetch(url, {
+                    method: "HEAD"
+                });
+                return parseInt(res.headers.get("Content-Length") || "0", 10);
+            } catch {
+                return 0;
+            }
+        }
+        async function fetchWithProgress(url) {
+            const response = await fetch(url);
+            const reader = response.body.getReader();
+            let chunks = [];
+            let received = 0;
+            while (true) {
+                const {
+                    done,
+                    value
+                } = await reader.read();
+                if (done) break;
+                received += value.length;
+                loadedBytes += value.length;
+                chunks.push(value);
+                const doneText = formatSize(loadedBytes);
+                const totalText = formatSize(totalBytes);
+                const percent = totalBytes > 0 ? ((loadedBytes / totalBytes) * 100).toFixed(1) : "?";
+                loadingText.textContent = `LOADING... ${doneText} / ${totalText} (${percent}%)`;
+            }
+            let fullBuffer = new Uint8Array(received);
+            let offset = 0;
+            for (let chunk of chunks) {
+                fullBuffer.set(chunk, offset);
+                offset += chunk.length;
+            }
+            return fullBuffer.buffer;
+        }
+        async function mergeFiles(parts) {
+            const buffers = await Promise.all(parts.map(fetchWithProgress));
+            return URL.createObjectURL(new Blob(buffers));
+        }
+
+        function getParts(file, count) {
+            let parts = [];
+            for (let i = 1; i <= count; i++) {
+                parts.push(file + ".part" + i);
+            }
+            return parts;
+        }
+        (async () => {
+            const dataParts = getParts("Build/WebGL.data", 3);
+            const wasmParts = getParts("Build/WebGL.wasm", 3);
+            const allParts = [...dataParts, ...wasmParts];
+            const sizes = await Promise.all(allParts.map(getSize));
+            totalBytes = sizes.reduce((a, b) => a + b, 0);
+            const [dataUrl, wasmUrl] = await Promise.all([
+                mergeFiles(dataParts),
+                mergeFiles(wasmParts)
+            ]);
+            // Hand the game's file system to the unlocker as soon as it exists.
+            const fwSrc = await (await fetch("Build/WebGL.framework.js")).text();
+            const mark = "unityFileSystemInit()})}";
+            if (!fwSrc.includes(mark)) console.warn("unlock hook point missing");
+            const fwUrl = URL.createObjectURL(new Blob([fwSrc.replace(mark, "unityFileSystemInit();window.bbcrHookFS(FS)})}")], { type: "text/javascript" }));
+            createUnityInstance(document.querySelector("#unity-canvas"), {
+                dataUrl: dataUrl,
+                frameworkUrl: fwUrl,
+                codeUrl: wasmUrl,
+                streamingAssetsUrl: "StreamingAssets",
+                companyName: "Basically Games",
+                productName: "Baldi's Basics Classic Remastered",
+                productVersion: "1.1",
+            }).then(() => {
+                loadingText.remove();
+            });
+        })();
+    </script>
+</body>
+
+</html>
