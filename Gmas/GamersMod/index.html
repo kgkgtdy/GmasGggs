@@ -17,12 +17,11 @@ html, body { padding: 0; margin: 0; overflow: hidden; overscroll-behavior: none;
 
 <!-- Shows errors on screen with a Copy button (delete this block when the game works) -->
 <script>
-// "Clear Unity cache" button: empties the downloaded game files (not saves), then says how to hard refresh
-addEventListener('DOMContentLoaded', function () {
+// The "Clear Unity Cache" main menu button (in 1.4.data) opens the FLAG_CLEAR_CACHE_LINK address: empty the downloaded game files (not saves), then say how to hard refresh
+(function () {
   var mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  function el(tag, css, text) { var e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; document.body.appendChild(e); return e; }
-  var font = 'font:600 14px system-ui,sans-serif;';
-  var btn = el('button', font + 'position:fixed;top:8px;left:8px;z-index:99999;padding:8px 12px;border:0;border-radius:6px;background:#111c;color:#fff;cursor:pointer', 'Clear Unity cache');
+  function el(tag, css, text) { var e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  var font = 'font:600 15px "Open Sans",system-ui,sans-serif;';
   var box = el('div', font + 'position:fixed;inset:0;z-index:100000;display:none;align-items:center;justify-content:center;background:#000a');
   var card = el('div', 'background:#fff;color:#111;border-radius:12px;padding:22px 26px;max-width:340px;text-align:center;line-height:1.5');
   var msg = el('p', 'margin:0 0 16px;white-space:pre-line');
@@ -47,15 +46,23 @@ addEventListener('DOMContentLoaded', function () {
     var keys = await caches.keys();
     await Promise.all(keys.filter(function (k) { return /unity/i.test(k); }).map(function (k) { return caches.delete(k); }));
   }
-  btn.onclick = async function () {
-    btn.blur();
+  var busy = false;
+  async function run() {
+    if (!box.parentNode) document.body.appendChild(box);
+    if (document.pointerLockElement) document.exitPointerLock();
     var head = 'Unity cache cleared.';
     try { await Promise.all([clearFiles(), clearDb()]); } catch (e) { head = 'Could not clear all of the cache.'; }
     msg.textContent = head + '\nNow press ' + (mac ? 'Command + Shift + R' : 'Ctrl + Shift + R') + ' to reload.\n\n(Mac: Command + Shift + R\nWindows: Ctrl + Shift + R)';
     box.style.display = 'flex';
+    busy = false;
+  }
+  var open = window.open;
+  window.open = function (url) {
+    if (String(url).indexOf('gggs-clear-cache') < 0) return open.apply(this, arguments);
+    if (!busy) { busy = true; setTimeout(run, 0); }
+    return null;
   };
-  document.addEventListener('pointerlockchange', function () { btn.style.display = document.pointerLockElement ? 'none' : ''; });
-});
+})();
 </script>
 <script>
 // Kuchisake Onna nextbot: the game can't play her 4-frame picture itself, so swap the frames on the GPU (10 fps, like the GMod addon)
@@ -191,6 +198,7 @@ const FLAGS = {
   "FLAG_IS_COMMUNITY_BUTTON_ACTIVE": "true",
   "FLAG_IS_ALL_GAMES_BUTTON_ACTIVE": "true",
   "FLAG_COMMUNITY_LINK": "https://t.me/ItsJasonStudio",
+  "FLAG_CLEAR_CACHE_LINK": "https://gggs-clear-cache.invalid/",
   "FLAG_ALL_GAMES_LINK": "https://yandex.ru/games/developer/97789",
   "USE_CUSTOM_REMOTE_ADDRESSABLES_PATH": "false",
   "CUSTOM_REMOTE_ADDRESSABLES_PATH": REMOTE_BASE,
