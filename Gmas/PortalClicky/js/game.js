@@ -2150,8 +2150,8 @@ const game = {
       else if (c.t === 'Animator') { if (CTRL[c.ctrl]) S.animators.set(c.pid, new Animator(S, o, c)); }
       else if (c.t === 'CC') S.movers.unshift(o);
       else if (c.t === 'Video' && !uiRoot.querySelector('.uvideo')) {
-        const v = document.createElement('video'); v.src = 'portal.mp4'; v.loop = false; v.playsInline = true; v.className = 'uvideo'; const screen = [...S.ui.nodes.values()].find(n => n.img && n.img.d.m_Texture && n.img.d.m_Texture.type === 'RenderTexture');
-        if (screen) screen.el.appendChild(v); else uiRoot.prepend(v); v.play().catch(() => { v.muted = true; v.play().catch(() => { }); });
+        const v = document.createElement('video');  v.loop = false; v.playsInline = true; v.className = 'uvideo'; const screen = [...S.ui.nodes.values()].find(n => n.img && n.img.d.m_Texture && n.img.d.m_Texture.type === 'RenderTexture');
+        if (screen) screen.el.appendChild(v); else uiRoot.prepend(v); fetch('portal.mp4').then(r => r.arrayBuffer()).then(b => { v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); v.play().catch(() => { v.muted = true; v.play().catch(() => { }); }); });
       }
     }
     S.gc = S.behaviours.find(b => b instanceof B.GameControllerScript);
