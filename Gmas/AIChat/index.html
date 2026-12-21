@@ -181,7 +181,8 @@ textarea{flex:1;resize:none;height:46px;max-height:160px}
     } catch (e) {
       if (!mine.stopped) {
         unload();
-        if (mine === job) bubble("err", /fetch|network/i.test(e.message) ? "The download failed. Your network may be blocking the AI files (huggingface.co or github)." : e.message);
+        var msg = String((e && e.message) || e);
+        if (mine === job) bubble("err", /fetch|network/i.test(msg) ? "The download failed. Your network may be blocking the AI files (huggingface.co or github)." : msg);
       }
     } finally {
       if (mine.stopped && mine.cancel) unload();
