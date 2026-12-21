@@ -2,7 +2,6 @@
 <html lang="en-us">
 
 <head>
-    <base href="https://cdn.jsdelivr.net/gh/genizy/web-port@main/baldi-remaster/">
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>Baldi's Basics Classic Remastered (Unlocked)</title>
@@ -179,7 +178,7 @@
   };
 })();
 </script>
-    <script src="Build/WebGL.loader.js"></script>
+    <script src="../ClassicRemastered/Build/WebGL.loader.js"></script>
     <script>
         if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
             var meta = document.createElement('meta');
@@ -252,8 +251,8 @@
             return parts;
         }
         (async () => {
-            const dataParts = getParts("Build/WebGL.data", 3);
-            const wasmParts = getParts("Build/WebGL.wasm", 3);
+            const dataParts = getParts("../ClassicRemastered/Build/WebGL.data", 3);
+            const wasmParts = getParts("../ClassicRemastered/Build/WebGL.wasm", 3);
             const allParts = [...dataParts, ...wasmParts];
             const sizes = await Promise.all(allParts.map(getSize));
             totalBytes = sizes.reduce((a, b) => a + b, 0);
@@ -262,7 +261,7 @@
                 mergeFiles(wasmParts)
             ]);
             // Hand the game's file system to the unlocker as soon as it exists.
-            const fwSrc = await (await fetch("Build/WebGL.framework.js")).text();
+            const fwSrc = await (await fetch("../ClassicRemastered/Build/WebGL.framework.js")).text();
             const mark = "unityFileSystemInit()})}";
             if (!fwSrc.includes(mark)) console.warn("unlock hook point missing");
             const fwUrl = URL.createObjectURL(new Blob([fwSrc.replace(mark, "unityFileSystemInit();window.bbcrHookFS(FS)})}")], { type: "text/javascript" }));
@@ -270,7 +269,7 @@
                 dataUrl: dataUrl,
                 frameworkUrl: fwUrl,
                 codeUrl: wasmUrl,
-                streamingAssetsUrl: "StreamingAssets",
+                streamingAssetsUrl: new URL("../ClassicRemastered/StreamingAssets", document.baseURI).href,
                 companyName: "Basically Games",
                 productName: "Baldi's Basics Classic Remastered",
                 productVersion: "1.1",
