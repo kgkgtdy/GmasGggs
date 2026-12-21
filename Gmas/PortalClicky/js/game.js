@@ -730,7 +730,11 @@ class Agent {
       }
     } else {
       this.pos.addScaledVector(this.velocity, dt);
-      const c = NAV.toCell(this.pos); if (!NAV.ok(c[0], c[1])) this.pos.copy(before);
+      const open = () => { const c = NAV.toCell(this.pos); return NAV.ok(c[0], c[1]); };
+      if (!open()) { // slide along the wall like a NavMeshAgent does, instead of stopping dead
+        const nx = this.pos.x, nz = this.pos.z;
+        this.pos.z = before.z; if (!open()) { this.pos.x = before.x; this.pos.z = nz; if (!open()) this.pos.z = before.z; }
+      }
     }
     const dx = this.pos.x - before.x, dz = this.pos.z - before.z;
     if (this.updateRotation && dx * dx + dz * dz > 1e-6) this.q.copy(yawQ(Math.atan2(-dx, -dz)));
@@ -1645,11 +1649,16 @@ B.AgentTest = class extends Behaviour {
 
 B.BsodaEffectScript = class extends Behaviour {
   start() { this.agent = this.myAgent(); this.inB = 0; this.vel = V(); }
-  update(dt) { if (!this.agent) return; if (this.inB > 0) { this.inB -= dt; this.agent.override = this.vel; } else this.agent.override = null; }
+  update(dt) {
+    if (!this.agent) return;
+    if (this.inB > 0) { this.inB -= dt; this.agent.override = this.vel; }
+    else if (this.stun > 0) { this.stun -= dt; this.agent.override = this.still || (this.still = V()); } // asked-for change to the mod: Baldi stays stunned after a BSODA
+    else this.agent.override = null;
+  }
   onTriggerStay(other) {
     if (!this.agent) return;
     const bs = this.scene.behavioursOf(other).find(b => b.c.cls === 'BsodaSparyScript');
-    if (bs) { this.vel.copy(bs.velocity); this.inB = 1; }
+    if (bs) { this.vel.copy(bs.velocity); this.inB = 1; if (this.o.n === 'Baldi') this.stun = 5; }
     else if (other.n === 'Gotta Sweep' && this.o.n !== 'Gotta Sweep') { const s = this.scene.agents.get(other.id); this.vel.copy(forwardOf(this.agent.q)).multiplyScalar(this.agent.speed * 0.1).add(s.velocity); this.inB = 1; }
   }
   onTriggerExit() { this.inB = 0; }
