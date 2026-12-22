@@ -151,8 +151,13 @@
   function unlocked(old) {
     var d = old || { saveVersion: 0, gamesSinceError: 0, errorCount: 0, reduceFlashing: false };
     d.achievementData = { found: new Array(16).fill(true) };
-    d.classicWon = d.partyWon = d.demoWon = d.glitchWon = d.bossSeen = true;
+    d.classicWon = d.partyWon = d.demoWon = true;
+    // Null must count as not yet beaten, or the game swaps its button for the Glitch one:
+    // NULL (14) and glitchWon (15) achievements off, and the fifth flag off.
+    d.achievementData.found[14] = d.achievementData.found[15] = false;
+    d.glitchWon = d.bossSeen = false;
     d.flags = new Array(6).fill(true);
+    d.flags[4] = false;
     return d;
   }
 
