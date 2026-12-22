@@ -248,6 +248,19 @@
             return URL.createObjectURL(new Blob(buffers));
         }
 
+        // Getting caught by Null or Glitch makes the game call Application.Quit, which takes the browser
+        // down with it. Make Quit do nothing: the game then carries on back to its own main menu.
+        async function mergeGame(parts) {
+            const buffers = await Promise.all(parts.map(fetchWithProgress));
+            const bytes = new Uint8Array(await new Blob(buffers).arrayBuffer());
+            const sig = [65, 208, 163, 172, 3, 45, 0, 0, 69, 4, 64, 65, 204, 214, 228, 2, 16, 168, 13, 65, 208, 163];
+            let at = bytes.indexOf(sig[0]);
+            while (at >= 0 && !sig.every((b, i) => bytes[at + i] === b)) at = bytes.indexOf(sig[0], at + 1);
+            if (at >= 0) bytes.set([0x0f, 1, 1, 1, 1], at); // return, then padding
+            else console.warn("quit patch point missing");
+            return URL.createObjectURL(new Blob([bytes]));
+        }
+
         function getParts(file, count) {
             let parts = [];
             for (let i = 1; i <= count; i++) {
@@ -263,7 +276,7 @@
             totalBytes = sizes.reduce((a, b) => a + b, 0);
             const [dataUrl, wasmUrl] = await Promise.all([
                 mergeFiles(dataParts),
-                mergeFiles(wasmParts)
+                mergeGame(wasmParts)
             ]);
             // Hand the game's file system to the unlocker as soon as it exists.
             const fwSrc = await (await fetch("../ClassicRemastered/Build/WebGL.framework.js")).text();
