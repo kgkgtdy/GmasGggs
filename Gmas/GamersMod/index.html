@@ -184,6 +184,309 @@ window.fetch = async function (url, options) {
   return originalFetch(url, options);
 };
 </script>
+<!-- MP START -->
+<script>
+// Multiplayer: a Web Worker relays positions through public MQTT brokers; other players are drawn into the game with its own camera
+(function () {
+  var GL = window.WebGL2RenderingContext; if (!GL || !window.Worker) return;
+  var P = GL.prototype, O = {};
+  ['getUniformLocation','useProgram','bindFramebuffer','uniform4fv','colorMask','viewport','drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced'].forEach(function (k) { O[k] = P[k]; });
+  var VPNAME = 'hlslcc_mtx4x4unity_MatrixVP[0]';
+  var kind = new WeakMap(), sceneProg = new WeakSet();
+  var gl = null, fbo = null, prog = null, vpW = 0, vpH = 0, colorOn = true;
+  var vp = new Float32Array(16), haveVP = false, gotVP = false, cam = [0,0,0], lastCamT = 0;
+  var draws = new Map(), sceneFbo, sceneFunc = 0, drawnThisFrame = false, map = '';
+
+  // ---------- camera and render target, read from the game's own GL calls ----------
+  P.getUniformLocation = function (p, n) {
+    var l = O.getUniformLocation.call(this, p, n);
+    if (l && (n === VPNAME || n === 'hlslcc_mtx4x4unity_MatrixVP')) { kind.set(l, 1); sceneProg.add(p); }
+    return l;
+  };
+  P.useProgram = function (p) { gl = this; prog = p; return O.useProgram.call(this, p); };
+  P.viewport = function (x, y, w, h) { vpW = w; vpH = h; return O.viewport.call(this, x, y, w, h); };
+  P.colorMask = function (r, g, b, a) { colorOn = !!(r || g || b); return O.colorMask.call(this, r, g, b, a); };
+  function screenShaped() { var c = gl.canvas; return vpH > 64 && Math.abs(vpW / vpH - c.width / c.height) < 0.03; }
+  P.uniform4fv = function (loc, data, off, len) {
+    var k = loc && kind.get(loc);
+    if (k && gl && screenShaped()) {
+      var o = off || 0;
+      if (!gotVP) {
+        // only a perspective view counts (not shadows or menus)
+        var w = Math.hypot(data[o+3], data[o+7], data[o+11]);
+        if (w > 0.9 && w < 1.1) { for (var i = 0; i < 16; i++) vp[i] = data[o+i]; gotVP = haveVP = true; eyeFromMatrix(); }
+      }
+    }
+    return arguments.length > 2 ? O.uniform4fv.call(this, loc, data, off, len) : O.uniform4fv.call(this, loc, data);
+  };
+  // the camera is the one point that projects to x = y = w = 0
+  function eyeFromMatrix() {
+    var a = vp[0], b = vp[4], c = vp[8], d = vp[1], e = vp[5], f = vp[9], g = vp[3], h = vp[7], i = vp[11];
+    var p = -vp[12], q = -vp[13], r = -vp[15], det = a*(e*i - f*h) - b*(d*i - f*g) + c*(d*h - e*g);
+    if (Math.abs(det) < 1e-9) return;
+    cam = [(p*(e*i - f*h) - b*(q*i - f*r) + c*(q*h - e*r)) / det, (a*(q*i - f*r) - p*(d*i - f*g) + c*(d*r - q*g)) / det, (a*(e*r - q*h) - b*(d*r - q*g) + p*(d*h - e*g)) / det];
+    lastCamT = performance.now();
+  }
+  function count() {
+    if (!colorOn || !prog || !sceneProg.has(prog) || !screenShaped()) return;
+    var n = draws.get(fbo) || 0; draws.set(fbo, n + 1);
+    if (fbo === sceneFbo && n === 0) sceneFunc = gl.getParameter(gl.DEPTH_FUNC);
+  }
+  ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced'].forEach(function (k) {
+    P[k] = function () { count(); return O[k].apply(this, arguments); };
+  });
+  P.bindFramebuffer = function (target, f) {
+    gl = this;
+    if (target !== this.READ_FRAMEBUFFER) {
+      // the game is leaving its 3D picture: add the other players first, so walls hide them
+      if (f !== fbo && fbo === sceneFbo && !drawnThisFrame && (draws.get(fbo) || 0) > 3) { drawnThisFrame = true; drawPeers(); }
+      fbo = f;
+    }
+    return O.bindFramebuffer.call(this, target, f);
+  };
+
+  // ---------- avatar mesh (metres, feet at y=0, facing +z) ----------
+  var verts = [];
+  function box(x0,y0,z0,x1,y1,z1,part) {
+    var F = [[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],1.0],[[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],0.62],
+      [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],0.74],[[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],0.84],
+      [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],1.12],[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],0.45]];
+    F.forEach(function (f) { [0,1,2,0,2,3].forEach(function (i) { verts.push(f[i][0], f[i][1], f[i][2], f[4], part); }); });
+  }
+  box(-0.21,0,-0.11,-0.03,0.80,0.11,1); box(0.03,0,-0.11,0.21,0.80,0.11,1);              // legs
+  box(-0.26,0.80,-0.14,0.26,1.42,0.14,0);                                               // torso
+  box(-0.38,0.78,-0.09,-0.27,1.40,0.09,0); box(0.27,0.78,-0.09,0.38,1.40,0.09,0);       // arms
+  box(-0.37,0.68,-0.07,-0.28,0.78,0.07,2); box(0.28,0.68,-0.07,0.37,0.78,0.07,2);       // hands
+  box(-0.17,1.45,-0.16,0.17,1.79,0.16,2);                                               // head
+  box(-0.11,1.62,0.16,-0.04,1.68,0.175,3); box(0.04,1.62,0.16,0.11,1.68,0.175,3);       // eyes
+  box(-0.09,1.52,0.16,0.09,1.545,0.175,3);                                              // mouth
+  var R = null;
+  function setup() {
+    function sh(t, s) { var x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }
+    var p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nlayout(location=0)in vec3 a;layout(location=1)in vec2 b;uniform mat4 vp;uniform vec4 t;uniform vec3 c;out vec3 col;void main(){float s=sin(t.w),k=cos(t.w);vec3 w=vec3(a.x*k+a.z*s,a.y,a.z*k-a.x*s)+t.xyz;vec3 base=b.y<0.5?c:b.y<1.5?vec3(.13,.15,.22):b.y<2.5?vec3(.82,.62,.47):vec3(.04);col=base*b.x;gl_Position=vp*vec4(w,1.);}'));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float;in vec3 col;uniform float lin;out vec4 o;void main(){o=vec4(pow(col,vec3(lin)),1.);}'));
+    gl.linkProgram(p);
+    var vao = gl.createVertexArray(), buf = gl.createBuffer();
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+    R = { p: p, vao: vao, vp: O.getUniformLocation.call(gl, p, 'vp'), t: O.getUniformLocation.call(gl, p, 't'), c: O.getUniformLocation.call(gl, p, 'c'), lin: O.getUniformLocation.call(gl, p, 'lin') };
+  }
+  function drawPeers() {
+    var list = visible(); if (!list.length || !haveVP) return;
+    var g = gl, old = { p: g.getParameter(g.CURRENT_PROGRAM), v: g.getParameter(g.VERTEX_ARRAY_BINDING), b: g.getParameter(g.ARRAY_BUFFER_BINDING),
+      df: g.getParameter(g.DEPTH_FUNC), dm: g.getParameter(g.DEPTH_WRITEMASK), cm: g.getParameter(g.COLOR_WRITEMASK) };
+    var caps = [g.DEPTH_TEST, g.CULL_FACE, g.BLEND, g.STENCIL_TEST, g.SCISSOR_TEST, g.POLYGON_OFFSET_FILL].map(function (c) { return [c, g.isEnabled(c)]; });
+    if (!R) setup();
+    O.useProgram.call(g, R.p); g.bindVertexArray(R.vao);
+    caps.forEach(function (c) { g.disable(c[0]); }); g.enable(g.DEPTH_TEST); g.depthFunc(sceneFunc || g.LEQUAL); g.depthMask(true); O.colorMask.call(g, true, true, true, true);
+    g.uniformMatrix4fv(R.vp, false, vp);
+    g.uniform1f(R.lin, 1.0);
+    list.forEach(function (q) {
+      O.uniform4fv.call(g, R.t, [q.x, q.y - EYE, q.z, q.a]);
+      g.uniform3fv(R.c, q.rgb);
+      O.drawArrays.call(g, g.TRIANGLES, 0, verts.length / 5);
+    });
+    caps.forEach(function (c) { if (c[1]) g.enable(c[0]); else g.disable(c[0]); });
+    g.depthFunc(old.df); g.depthMask(old.dm); O.colorMask.call(g, old.cm[0], old.cm[1], old.cm[2], old.cm[3]);
+    O.useProgram.call(g, old.p); g.bindVertexArray(old.v); g.bindBuffer(g.ARRAY_BUFFER, old.b);
+  }
+
+  // ---------- the worker: a tiny MQTT client over WebSocket ----------
+  function workerMain() {
+    var socks = [], room = '', me = '', timer = 0;
+    var enc = new TextEncoder(), dec = new TextDecoder();
+    var URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+    function str(s) { var b = enc.encode(s); return [b.length >> 8, b.length & 255].concat(Array.from(b)); }
+    function pkt(head, body) { var n = body.length, len = []; do { var d = n % 128; n = Math.floor(n / 128); len.push(n ? d | 128 : d); } while (n); return new Uint8Array([head].concat(len, body)); }
+    function status() { postMessage({ status: socks.filter(function (s) { return s.up; }).length }); }
+    function open(i) {
+      var s = { up: false, buf: new Uint8Array(0), dead: false, ws: new WebSocket(URLS[i], 'mqtt') };
+      socks[i] = s; s.ws.binaryType = 'arraybuffer';
+      s.ws.onopen = function () { s.ws.send(pkt(0x10, str('MQTT').concat([4, 2, 0, 60], str('gg' + me + i)))); };
+      s.ws.onclose = function () { s.up = false; status(); if (!s.dead) setTimeout(function () { if (!s.dead && socks[i] === s) open(i); }, 3000); };
+      s.ws.onmessage = function (e) {
+        var a = new Uint8Array(e.data), b = new Uint8Array(s.buf.length + a.length); b.set(s.buf); b.set(a, s.buf.length); s.buf = b;
+        for (;;) {
+          var n = 0, mul = 1, j = 1, d;
+          do { if (j >= s.buf.length) return; d = s.buf[j++]; n += (d & 127) * mul; mul *= 128; } while (d & 128 && j < 5);
+          if (n > 65536) { s.ws.close(); return; }
+          if (s.buf.length < j + n) return;
+          var type = s.buf[0] >> 4, body = s.buf.subarray(j, j + n);
+          if (type === 2 && body[1] === 0) { s.ws.send(pkt(0x82, [0, 1].concat(str(room + '/+'), [0]))); s.up = true; status(); }
+          else if (type === 3 && n < 600) {
+            var tl = body[0] << 8 | body[1];
+            try { var m = JSON.parse(dec.decode(body.subarray(2 + tl))); if (m && m.i !== me) postMessage({ msg: m }); } catch (err) {}
+          }
+          s.buf = s.buf.slice(j + n);
+        }
+      };
+    }
+    function send(o) { var p = pkt(0x30, str(room + '/' + me).concat(Array.from(enc.encode(JSON.stringify(o))))); socks.forEach(function (s) { if (s.up) s.ws.send(p); }); }
+    function stop() { if (room) send({ i: me, bye: 1 }); socks.forEach(function (s) { s.dead = true; s.ws.close(); }); socks = []; clearInterval(timer); room = ''; status(); }
+    onmessage = function (e) {
+      var d = e.data;
+      if (d.join) { stop(); me = d.id; room = 'gggs/gmod/v1/' + d.join; open(0); open(1); timer = setInterval(function () { socks.forEach(function (s) { if (s.up) s.ws.send(new Uint8Array([0xc0, 0])); }); }, 25000); }
+      else if (d.send) { if (room) send(d.send); }
+      else if (d.leave) stop();
+    };
+  }
+
+  // ---------- players ----------
+  var EYE = 1.6, peers = new Map(), worker = null, joined = false, links = 0;
+  var myId = Array.from(crypto.getRandomValues(new Uint8Array(6)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  var myName = '', myRoom = '';
+  function colour(id) { var h = parseInt(id.slice(0, 4), 16) % 360; var f = function (n) { var k = (n + h / 30) % 12; return 0.52 - 0.33 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; }
+  function visible() {
+    var out = [];
+    peers.forEach(function (q) { if (q.has && (!q.m || !map || q.m === map)) out.push(q); });
+    return out;
+  }
+  function onMsg(m) {
+    if (typeof m.i !== 'string' || !/^[0-9a-f]{12}$/.test(m.i)) return;
+    if (m.bye) { peers.delete(m.i); return list(); }
+    var q = peers.get(m.i), fresh = !q;
+    if (!q) { if (peers.size >= 16) return; q = { id: m.i, rgb: colour(m.i), has: false, x: 0, y: 0, z: 0, a: 0 }; peers.set(m.i, q); }
+    q.seen = performance.now(); q.n = String(m.n || 'player').slice(0, 16); q.m = String(m.m || '').slice(0, 64);
+    var p = m.p;
+    if (Array.isArray(p) && p.length === 3 && p.every(function (v) { return typeof v === 'number' && Math.abs(v) < 1e5; }) && isFinite(m.a)) {
+      q.to = p; q.ta = m.a;
+      if (!q.has || Math.hypot(p[0]-q.x, p[1]-q.y, p[2]-q.z) > 6) { q.x = p[0]; q.y = p[1]; q.z = p[2]; q.a = m.a; q.has = true; }
+    }
+    if (fresh) list();
+  }
+  var lastSend = 0, lastKey = '';
+  function state() {
+    var o = { i: myId, n: myName, m: map };
+    if (haveVP && performance.now() - lastCamT < 3000) { o.p = cam.map(function (v) { return Math.round(v * 100) / 100; }); o.a = Math.round(Math.atan2(vp[3], vp[11]) * 100) / 100; }
+    return o;
+  }
+  function tick(now) {
+    if (!joined) return;
+    var s = state(), key = JSON.stringify(s);
+    if (now - lastSend > (key === lastKey ? 1000 : 80)) { lastSend = now; lastKey = key; worker.postMessage({ send: s }); }
+  }
+  function start() {
+    if (!worker) {
+      worker = new Worker(URL.createObjectURL(new Blob(['(' + workerMain + ')()'], { type: 'text/javascript' })));
+      worker.onmessage = function (e) { if (e.data.msg) onMsg(e.data.msg); else { links = e.data.status; list(); } };
+      // the worker's clock keeps you visible to friends while this tab is in the background
+      setInterval(function () { if (joined && document.hidden) worker.postMessage({ send: state() }); }, 1000);
+    }
+    joined = true; lastKey = ''; worker.postMessage({ join: myRoom, id: myId }); list();
+  }
+  function leave() { joined = false; peers.clear(); if (worker) worker.postMessage({ leave: 1 }); list(); }
+  addEventListener('pagehide', function () { if (joined) worker.postMessage({ leave: 1 }); });
+
+  // map name, taken from the map file the game loads
+  function sniff(u) { var m = /maps_scenes_assets__game_maps_(.+?)\.unity_/.exec(String(u && u.url || u)); if (m) { map = m[1].slice(0, 64); list(); } }
+  var f0 = window.fetch; window.fetch = function (u) { sniff(u); return f0.apply(this, arguments); };
+  var x0 = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { sniff(u); return x0.apply(this, arguments); };
+
+  // ---------- menu and name tags ----------
+  var ui, tags, tg, btn, panel, nameIn, roomIn, joinB, info, lobby, inRoom, codeBox, note;
+  function el(t, css, text) { var e = document.createElement(t); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  function list() {
+    if (!info) return;
+    lobby.style.display = joined ? 'none' : 'block'; inRoom.style.display = joined ? 'block' : 'none';
+    btn.textContent = joined ? 'Room ' + myRoom + ' · ' + (peers.size + 1) + ' player' + (peers.size ? 's' : '') : 'Multiplayer (M)';
+    codeBox.textContent = myRoom;
+    if (!joined) return;
+    var rows = [links ? 'Connected' : 'Connecting…', '• ' + myName + ' (you)' + (map ? ' · ' + nice(map) : ' · menu')];
+    peers.forEach(function (q) { rows.push('• ' + q.n + (q.m ? ' · ' + nice(q.m) : ' · menu') + (q.m && map && q.m !== map ? ' (other map)' : '')); });
+    info.textContent = rows.join('\n');
+  }
+  function nice(m) { var h = (m.length - 1) / 2; return h % 1 === 0 && m.slice(0, h) === m.slice(h + 1) ? m.slice(0, h) : m; }
+  function newCode() { var A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; return Array.from(crypto.getRandomValues(new Uint8Array(6)), function (b) { return A[b % A.length]; }).join(''); }
+  function enter(code) {
+    myRoom = code; myName = nameIn.value.trim().slice(0, 16) || 'player' + myId.slice(0, 3);
+    try { localStorage.setItem('gggs_mp', JSON.stringify({ n: myName })); } catch (e) {}
+    peers.clear(); start();
+  }
+  function join() {
+    var c = roomIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length !== 6) { note.textContent = 'A room code is 6 letters and numbers.'; return; }
+    note.textContent = ''; enter(c);
+  }
+  function toggle(show) {
+    panel.style.display = show ? 'block' : 'none';
+    if (show && document.pointerLockElement) document.exitPointerLock();
+    if (!show && document.activeElement) document.activeElement.blur();
+  }
+  function build() {
+    var font = 'font:600 13px system-ui,sans-serif;';
+    ui = el('div', font + 'position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:100001;color:#fff;text-align:center');
+    tags = el('canvas', 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9998'); tg = tags.getContext('2d');
+    btn = el('button', font + 'padding:6px 10px;border:0;border-radius:4px;background:#000a;color:#fff;cursor:pointer');
+    panel = el('div', 'display:none;margin:6px auto 0;padding:12px;border-radius:6px;background:#111e;width:240px;text-align:left');
+    var saved = {}; try { saved = JSON.parse(localStorage.getItem('gggs_mp') || '{}'); } catch (e) {}
+    function input(parent, ph, v, max) { var i = el('input', font + 'display:block;width:100%;box-sizing:border-box;margin:0 0 8px;padding:7px;border:0;border-radius:4px'); i.placeholder = ph; i.maxLength = max; i.value = v || ''; parent.appendChild(i); return i; }
+    function button(parent, text, bg, fn) { var x = el('button', font + 'display:block;width:100%;margin:0 0 8px;padding:8px;border:0;border-radius:4px;color:#fff;cursor:pointer;background:' + bg, text); x.onclick = fn; parent.appendChild(x); return x; }
+    lobby = el('div', ''); inRoom = el('div', 'display:none'); panel.appendChild(lobby); panel.appendChild(inRoom);
+    nameIn = input(lobby, 'Your name', saved.n, 16);
+    button(lobby, 'Create a room', '#2e9e4f', function () { note.textContent = ''; enter(newCode()); });
+    roomIn = input(lobby, 'Room code', '', 6); roomIn.style.textTransform = 'uppercase';
+    joinB = button(lobby, 'Join with code', '#1b7fe0', join);
+    note = el('div', 'color:#ffb4a8;font-weight:400'); lobby.appendChild(note);
+    inRoom.appendChild(el('div', 'font-weight:400;opacity:.7', 'Room code'));
+    codeBox = el('div', 'font:700 30px ui-monospace,monospace;letter-spacing:4px;user-select:text;margin:2px 0 8px'); inRoom.appendChild(codeBox);
+    var copy = button(inRoom, 'Copy code', '#555', function () { if (navigator.clipboard) navigator.clipboard.writeText(myRoom).then(function () { copy.textContent = 'Copied!'; setTimeout(function () { copy.textContent = 'Copy code'; }, 1500); }, function () {}); });
+    info = el('div', 'margin:0 0 8px;white-space:pre-wrap;font-weight:400'); inRoom.appendChild(info);
+    button(inRoom, 'Leave room', '#b3372c', leave);
+    ui.appendChild(btn); ui.appendChild(panel); document.body.appendChild(tags); document.body.appendChild(ui);
+    ['pointerdown','pointerup','mousedown','mouseup','click','touchstart','touchend'].forEach(function (k) { ui.addEventListener(k, function (e) { e.stopPropagation(); }); });
+    btn.onclick = function () { toggle(panel.style.display === 'none'); };
+    list();
+  }
+  // typing in the menu must not move the player; this runs before the game's own key handlers
+  ['keydown','keyup','keypress'].forEach(function (k) {
+    addEventListener(k, function (e) {
+      if (e.target && e.target.tagName === 'INPUT') { e.stopImmediatePropagation(); if (k === 'keydown' && e.key === 'Enter' && e.target === roomIn) join(); if (k === 'keydown' && e.key === 'Escape') toggle(false); return; }
+      if (k === 'keydown' && e.code === 'KeyM' && !e.repeat && panel) toggle(panel.style.display === 'none');
+    }, true);
+  });
+
+  var prev = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.1, (now - prev) / 1000); prev = now;
+    var k = 1 - Math.exp(-12 * dt), dropped = false;
+    peers.forEach(function (q, id) {
+      if (now - q.seen > 8000) { peers.delete(id); dropped = true; return; }
+      if (!q.to) return;
+      q.x += (q.to[0] - q.x) * k; q.y += (q.to[1] - q.y) * k; q.z += (q.to[2] - q.z) * k;
+      q.a += Math.atan2(Math.sin(q.ta - q.a), Math.cos(q.ta - q.a)) * k;
+    });
+    if (dropped) list();
+    tick(now);
+    if (tags) {
+      var W = innerWidth, H = innerHeight;
+      if (tags.width !== W || tags.height !== H) { tags.width = W; tags.height = H; }
+      tg.clearRect(0, 0, W, H);
+      var c = gl && gl.canvas, r = c && c.getBoundingClientRect();
+      if (r && haveVP) visible().forEach(function (q) {
+        var x = q.x, y = q.y - EYE + 2.02, z = q.z, w = vp[3]*x + vp[7]*y + vp[11]*z + vp[15];
+        if (w < 0.2) return;
+        var sx = r.left + ((vp[0]*x + vp[4]*y + vp[8]*z + vp[12]) / w + 1) / 2 * r.width;
+        var sy = r.top + (1 - (vp[1]*x + vp[5]*y + vp[9]*z + vp[13]) / w) / 2 * r.height;
+        tg.font = '600 14px system-ui,sans-serif'; tg.textAlign = 'center'; tg.lineWidth = 3; tg.strokeStyle = '#000c'; tg.fillStyle = '#fff';
+        tg.strokeText(q.n, sx, sy); tg.fillText(q.n, sx, sy);
+      });
+    }
+    // a still camera is not re-sent by the game, so it stays valid while the 3D picture is being drawn
+    if (haveVP && sceneFbo && (draws.get(sceneFbo) || 0) > 3) lastCamT = now;
+    // next game frame: pick the 3D picture again from what was just drawn
+    var best = 0, f;
+    draws.forEach(function (n, key) { if (n > best) { best = n; f = key; } });
+    if (best) sceneFbo = f;
+    draws.clear(); drawnThisFrame = false; gotVP = false;
+  }
+  addEventListener('DOMContentLoaded', function () { build(); requestAnimationFrame(frame); });
+  window.__mp = { onMsg: onMsg, state: state, info: function () { return { haveVP: haveVP, fwd: [vp[3], vp[7], vp[11]], cam: cam, map: map, peers: peers.size, links: links, scene: sceneFbo === undefined ? 'none' : sceneFbo === null ? 'screen' : 'fbo', func: sceneFunc }; } };
+})();
+</script>
+<!-- MP END -->
 </head>
 
 <body class="dark">
