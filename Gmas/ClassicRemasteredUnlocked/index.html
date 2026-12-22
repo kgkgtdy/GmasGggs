@@ -253,11 +253,21 @@
         async function mergeGame(parts) {
             const buffers = await Promise.all(parts.map(fetchWithProgress));
             const bytes = new Uint8Array(await new Blob(buffers).arrayBuffer());
-            const sig = [65, 208, 163, 172, 3, 45, 0, 0, 69, 4, 64, 65, 204, 214, 228, 2, 16, 168, 13, 65, 208, 163];
-            let at = bytes.indexOf(sig[0]);
-            while (at >= 0 && !sig.every((b, i) => bytes[at + i] === b)) at = bytes.indexOf(sig[0], at + 1);
-            if (at >= 0) bytes.set([0x0f, 1, 1, 1, 1], at); // return, then padding
-            else console.warn("quit patch point missing");
+            // Finds a run of bytes in the game code and overwrites part of it.
+            function patch(sig, offset, replacement) {
+                let at = bytes.indexOf(sig[0]);
+                while (at >= 0 && !sig.every((b, i) => bytes[at + i] === b)) at = bytes.indexOf(sig[0], at + 1);
+                if (at >= 0) bytes.set(replacement, at + offset);
+                else console.warn("game patch point missing");
+            }
+            patch([65, 208, 163, 172, 3, 45, 0, 0, 69, 4, 64, 65, 204, 214, 228, 2, 16, 168, 13, 65, 208, 163], 0, [0x0f, 1, 1, 1, 1]); // Quit: return at once
+            // The game re-marks Null as beaten from other records (which brings up Glitch instead).
+            // Drop those writes; really winning the Null fight still counts until the next reload.
+            patch([13, 2, 32, 2, 40, 2, 12, 65, 4, 77, 13, 3, 32, 2, 65, 1, 58, 0, 20], 16, [0x1a, 0x1a, 0x01]);
+            patch([64, 32, 0, 40, 2, 112, 34, 2, 69, 13, 1, 32, 2, 40, 2, 12, 65, 4, 77, 13, 2, 32, 2, 65, 1, 58, 0, 20], 25, [0x1a, 0x1a, 0x01]);
+            patch([0, 32, 0, 40, 2, 112, 34, 2, 69, 13, 1, 32, 2, 40, 2, 12, 65, 4, 77, 13, 2, 32, 2, 65, 1, 58, 0, 20], 25, [0x1a, 0x1a, 0x01]);
+            patch([1, 2, 64, 2, 64, 32, 2, 45, 0, 21, 4, 64, 32, 2, 65, 1, 58, 0, 20], 16, [0x1a, 0x1a, 0x01]);
+            patch([13, 0, 32, 0, 40, 2, 12, 65, 4, 77, 13, 1, 32, 0, 65, 1, 58, 0, 20], 16, [0x1a, 0x1a, 0x01]);
             return URL.createObjectURL(new Blob([bytes]));
         }
 
