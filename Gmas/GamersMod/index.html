@@ -248,7 +248,8 @@ window.fetch = async function (url, options) {
 
   // ---------- prop spawn hook: the patched game calls import a.vh(asset, pos, rot) when a prop spawns ----------
   window.__spawns = []; window.__mem = null;
-  var service = 0, assets = {}, queue = [], replaying = false, onLocalSpawn = null;
+  var onNpcs = null, service = 0, assets = {}, queue = [], replaying = false, onLocalSpawn = null;
+  var npcs = [], expect = [], jobs = null, job = null;
   function mem() { return new DataView(window.__mem.buffer); }
   function str(dv, p) { var o = '', n = p ? dv.getUint32(p + 8, true) : 0; for (var i = 0; i < Math.min(n, 80); i++) o += String.fromCharCode(dv.getUint16(p + 12 + 2 * i, true)); return o; }
   function vec(dv, p) { return [dv.getFloat32(p, true), dv.getFloat32(p + 4, true), dv.getFloat32(p + 8, true)]; }
@@ -270,15 +271,67 @@ window.fetch = async function (url, options) {
     for (i = 5; i < u.length; i++) if (strs.has(u[i])) { var o = (i - 5) * 4; if (u[o >> 2] && u[(o + 8) >> 2] && u[(o + 0x10) >> 2]) return (assets[name] = o); }
     return 0;
   }
-  // called once a frame from PlayerController.Update; `b` is scratch memory the game then reads
-  function replay(b) {
-    replaying = false;
-    if (!queue.length || !service) return;
-    var ev = queue.shift(), asset = findAsset(ev.n); if (!asset) { window.__spawnErr = 'unknown prop ' + ev.n; return; }
+  // ----- NPCs: whoever spawns one drives it; the other games move their copy to match -----
+  function npcStarted(p, agentOff) { npcs.push({ p: p, agent: agentOff, key: null }); if (npcs.length > 100) npcs.shift(); }
+  function alive(dv, o) { return o > 0 && o + 16 < dv.byteLength && dv.getUint32(o + 8, true) !== 0; }
+  function bindNpcs() {
+    var dv = mem(), now = performance.now();
+    expect = expect.filter(function (e) { return now - e.t < 60000; });
+    npcs = npcs.filter(function (n) { return alive(dv, n.p); });
+    npcs.forEach(function (n) {
+      if (n.key !== null) return;
+      var sa = dv.getUint32(n.p + 0x18, true), as = sa ? dv.getUint32(sa + 0x20, true) : 0; if (!as) return;
+      var name = str(dv, dv.getUint32(as + 0x14, true));
+      for (var i = 0; i < expect.length; i++) if (expect[i].n === name) { n.key = expect[i].key; n.own = expect[i].own; expect.splice(i, 1); return; }
+    });
+  }
+  var lastNpcSend = 0, npcOut = [], npcTurn = 0, lastPump = 0;
+  function newFrame() {
+    var dv = mem(), now = performance.now(), dt = Math.min(0.1, (now - lastPump) / 1000), list = [];
+    lastPump = now; replaying = false; bindNpcs();
+    if (queue.length && service) { var ev = queue.shift(), asset = findAsset(ev.n); if (asset) list.push({ op: 1, ev: ev, asset: asset }); else window.__spawnErr = 'unknown prop ' + ev.n; }
+    var send = now - lastNpcSend > 100; if (send) lastNpcSend = now;
+    var own = [];
+    npcs.forEach(function (n) {
+      if (n.key === null) return;
+      var tr = dv.getUint32(n.p + 0x14, true); if (!alive(dv, tr)) return;
+      if (n.own) { if (send) own.push({ op: 2, npc: n, tr: tr }); return; }
+      if (!n.to) return;
+      if (!n.at || Math.hypot(n.to[0] - n.at[0], n.to[2] - n.at[2]) > 8) n.at = n.to.slice(0, 3);
+      var k = 1 - Math.exp(-14 * dt); for (var i = 0; i < 3; i++) n.at[i] += (n.to[i] - n.at[i]) * k;
+      list.push({ op: 3, tr: tr, agent: dv.getUint32(n.p + n.agent, true), p: n.at, yaw: n.to[3] });
+    });
+    // messages are kept small, so send at most 8 NPCs at a time and take turns
+    for (var i = 0; i < Math.min(8, own.length); i++) list.push(own[(npcTurn + i) % own.length]);
+    npcTurn += 8;
+    return list;
+  }
+  // PlayerController.Update calls this in a loop; each call hands the game one job (op 0 = done)
+  function pump(b) {
     var dv = mem();
-    dv.setUint32(b + 4, service, true); dv.setUint32(b + 8, asset, true); dv.setInt32(b + 12, 1, true); dv.setInt32(b + 16, 0, true);
-    for (var i = 0; i < 3; i++) { dv.setFloat32(b + 20 + 4 * i, ev.p[i], true); dv.setFloat32(b + 32 + 4 * i, ev.r[i], true); dv.setFloat32(b + 44 + 4 * i, ev.u[i], true); }
-    dv.setUint32(b, 1, true); replaying = true;
+    if (job && job.op === 2) {
+      var p = vec(dv, b + 64), yaw = dv.getFloat32(b + 84, true);
+      npcOut.push([job.npc.key].concat(p.map(function (v) { return Math.round(v * 100) / 100; }), Math.round(yaw)));
+    }
+    if (!jobs) jobs = newFrame();
+    dv = mem();
+    job = jobs.shift() || null;
+    if (!job) { jobs = null; if (npcOut.length) { if (onNpcs) onNpcs(npcOut); npcOut = []; } return; }
+    dv.setUint32(b, job.op, true);
+    if (job.op === 1) {
+      var ev = job.ev;
+      dv.setUint32(b + 4, service, true); dv.setUint32(b + 8, job.asset, true); dv.setInt32(b + 12, 1, true); dv.setInt32(b + 16, 0, true);
+      for (var i = 0; i < 3; i++) { dv.setFloat32(b + 20 + 4 * i, ev.p[i], true); dv.setFloat32(b + 32 + 4 * i, ev.r[i], true); dv.setFloat32(b + 44 + 4 * i, ev.u[i], true); }
+      expect.push({ n: ev.n, key: ev.key, own: false, t: performance.now() }); replaying = true;
+    } else {
+      replaying = false;
+      dv.setUint32(b + 4, job.tr, true);
+      if (job.op === 3) {
+        dv.setUint32(b + 56, job.agent && alive(dv, job.agent) ? job.agent : 0, true);
+        for (var j = 0; j < 3; j++) dv.setFloat32(b + 20 + 4 * j, job.p[j], true);
+        dv.setFloat32(b + 32, 0, true); dv.setFloat32(b + 36, job.yaw, true); dv.setFloat32(b + 40, 0, true);
+      }
+    }
   }
   function wrapImports(imp) {
     if (imp && imp.env && imp.env.memory && !window.__mem) window.__mem = imp.env.memory;
@@ -287,7 +340,7 @@ window.fetch = async function (url, options) {
     imp.a.vh = function (asset, pos, rot) {
       // real glClearBufferuiv calls pass a GL buffer enum first
       if (asset === 0x1800 || asset === 0x1801 || asset === 0x1802 || asset === 0x84F9) return orig.apply(this, arguments);
-      try { if (window.__mem) { if (asset === 0x47470001) replay(pos); else spawned(asset, pos, rot); } } catch (e) { window.__spawnErr = String(e); }
+      try { if (window.__mem) { if (asset === 0x47470001) pump(pos); else if (asset === 0x47470002) npcStarted(pos, rot); else spawned(asset, pos, rot); } } catch (e) { window.__spawnErr = String(e); }
     };
     imp.a.__gg = 1;
   }
@@ -435,25 +488,39 @@ window.fetch = async function (url, options) {
     if (typeof m.i !== 'string' || !/^[0-9a-f]{12}$/.test(m.i)) return;
     if (m.bye) { peers.delete(m.i); return list(); }
     if (m.s) return remoteSpawn(m);
+    if (m.t) return remoteNpcs(m);
     var q = peers.get(m.i), fresh = !q;
     if (!q) { if (peers.size >= 16) return; q = { id: m.i, phase: 0, walk: 0, has: false, x: 0, y: 0, z: 0, a: 0 }; peers.set(m.i, q); }
     q.seen = performance.now(); q.n = String(m.n || 'player').slice(0, 16); q.m = String(m.m || '').slice(0, 64);
+    if (typeof m.o === 'number') { if (m.o <= (q.o || 0)) return; q.o = m.o; }   // second broker's late copy
     var p = m.p;
     if (Array.isArray(p) && p.length === 3 && p.every(function (v) { return typeof v === 'number' && Math.abs(v) < 1e5; }) && isFinite(m.a)) {
       q.to = p; q.ta = m.a;
+      (q.buf || (q.buf = [])).push({ t: performance.now(), p: p, a: m.a }); if (q.buf.length > 30) q.buf.shift();
       if (!q.has || Math.hypot(p[0]-q.x, p[1]-q.y, p[2]-q.z) > 6) { q.x = p[0]; q.y = p[1]; q.z = p[2]; q.a = m.a; q.has = true; }
     }
     if (fresh) list();
   }
-  var lastSend = 0, lastKey = '', seq = 0, seen = new Set();
+  var stateSeq = 0, lastSend = 0, lastKey = '', seq = 0, seen = new Set();
   function good(v) { return Array.isArray(v) && v.length === 3 && v.every(function (x) { return typeof x === 'number' && Math.abs(x) < 1e5; }); }
   function remoteSpawn(m) {
     var e = m.s, id = m.i + ':' + m.k;
     if (seen.has(id)) return; seen.add(id); if (seen.size > 500) seen.clear();   // two brokers deliver twice
     var q = peers.get(m.i); if (q && q.m && map && q.m !== map) return;
-    if (typeof e.n === 'string' && e.n.length <= 80 && good(e.p) && good(e.r) && good(e.u) && queue.length < 50) queue.push({ n: e.n, p: e.p, r: e.r, u: e.u });
+    if (typeof e.n === 'string' && e.n.length <= 80 && good(e.p) && good(e.r) && good(e.u) && queue.length < 50) queue.push({ n: e.n, p: e.p, r: e.r, u: e.u, key: m.i + ':' + m.k });
   }
-  onLocalSpawn = function (ev) { if (joined) worker.postMessage({ send: { i: myId, k: ++seq, s: ev } }); };
+  onLocalSpawn = function (ev) { if (!joined) return; var k = ++seq; expect.push({ n: ev.n, key: myId + ':' + k, own: true, t: performance.now() }); worker.postMessage({ send: { i: myId, k: k, s: ev } }); };
+  var npcSeq = 0, npcSeen = new Map();
+  onNpcs = function (list) {
+    if (joined) worker.postMessage({ send: { i: myId, q: ++npcSeq, t: list.map(function (e) { return [+e[0].split(':')[1]].concat(e.slice(1)); }) } });
+  };
+  function remoteNpcs(m) {
+    if (!Array.isArray(m.t) || !(m.q > (npcSeen.get(m.i) || 0))) return; npcSeen.set(m.i, m.q);
+    m.t.slice(0, 8).forEach(function (e) {
+      if (!Array.isArray(e) || e.length !== 5 || !e.every(function (v) { return typeof v === 'number' && Math.abs(v) < 1e5; })) return;
+      npcs.forEach(function (n) { if (!n.own && n.key === m.i + ':' + e[0]) n.to = e.slice(1); });
+    });
+  }
   function state() {
     var o = { i: myId, n: myName, m: map };
     if (haveVP && performance.now() - lastCamT < 3000) { o.p = cam.map(function (v) { return Math.round(v * 100) / 100; }); o.a = Math.round(Math.atan2(vp[3], vp[11]) * 100) / 100; }
@@ -462,14 +529,14 @@ window.fetch = async function (url, options) {
   function tick(now) {
     if (!joined) return;
     var s = state(), key = JSON.stringify(s);
-    if (now - lastSend > (key === lastKey ? 1000 : 80)) { lastSend = now; lastKey = key; worker.postMessage({ send: s }); }
+    if (now - lastSend > (key === lastKey ? 1000 : 80)) { lastSend = now; lastKey = key; s.o = ++stateSeq; worker.postMessage({ send: s }); }
   }
   function start() {
     if (!worker) {
       worker = new Worker(URL.createObjectURL(new Blob(['(' + workerMain + ')()'], { type: 'text/javascript' })));
       worker.onmessage = function (e) { if (e.data.msg) onMsg(e.data.msg); else { links = e.data.status; list(); } };
       // the worker's clock keeps you visible to friends while this tab is in the background
-      setInterval(function () { if (joined && document.hidden) worker.postMessage({ send: state() }); }, 1000);
+      setInterval(function () { if (joined && document.hidden) { var s = state(); s.o = ++stateSeq; worker.postMessage({ send: s }); } }, 1000);
     }
     joined = true; lastKey = ''; worker.postMessage({ join: myRoom, id: myId }); list();
   }
@@ -552,12 +619,18 @@ window.fetch = async function (url, options) {
     peers.forEach(function (q, id) {
       if (now - q.seen > 8000) { peers.delete(id); dropped = true; return; }
       if (!q.to) return;
-      var ox = q.x, oz = q.z;
-      q.x += (q.to[0] - q.x) * k; q.y += (q.to[1] - q.y) * k; q.z += (q.to[2] - q.z) * k;
-      q.a += Math.atan2(Math.sin(q.ta - q.a), Math.cos(q.ta - q.a)) * k;
+      var ox = q.x, oz = q.z, when = now - 180, B = q.buf || [];
+      while (B.length > 2 && B[1].t <= when) B.shift();
+      var A = B[0], C = B[1] || B[0];
+      if (A) {
+        var f = C.t > A.t ? Math.max(0, Math.min(1, (when - A.t) / (C.t - A.t))) : 1;
+        if (Math.hypot(C.p[0] - A.p[0], C.p[2] - A.p[2]) > 6) f = 1;   // teleport
+        q.x = A.p[0] + (C.p[0] - A.p[0]) * f; q.y = A.p[1] + (C.p[1] - A.p[1]) * f; q.z = A.p[2] + (C.p[2] - A.p[2]) * f;
+        q.a += Math.atan2(Math.sin(C.a - q.a), Math.cos(C.a - q.a)) * k;
+      }
       var speed = dt > 0 ? Math.hypot(q.x - ox, q.z - oz) / dt : 0;
       q.walk += (Math.min(1, speed / 2.5) - q.walk) * Math.min(1, dt * 8);
-      q.phase += dt * (3 + speed * 1.6) * (q.walk > 0.03 ? 1 : 0);
+      q.phase += dt * Math.min(11, 2 + speed * 2.1) * (q.walk > 0.03 ? 1 : 0);
     });
     if (dropped) list();
     tick(now);
