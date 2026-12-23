@@ -245,14 +245,14 @@ window.fetch = async function (url, options) {
     return O.bindFramebuffer.call(this, target, f);
   };
 
-  // ---------- avatar: the game's own friendly-soldier model (mp/soldier.bin, converted from characters_soldiers) ----------
+  // ---------- avatar: the game's own friendly-soldier model (mp/player.bin, converted from male07 playermodel (steve_skin texture)) ----------
   var model = null, images = {}, R = null;
-  fetch('mp/soldier.bin').then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (buf) {
+  fetch('mp/player.bin').then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (buf) {
     var n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
     head.vert = new Float32Array(buf, 4 + n, head.nv * 16); head.idx = new Uint16Array(buf, 4 + n + head.nv * 64, head.ni);
     head.subs.forEach(function (sub) { if (sub[2]) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { images[sub[2]] = im; }; im.src = 'mp/' + sub[2]; } });
     model = head;
-  }).catch(function () { console.error('Multiplayer: could not load mp/soldier.bin'); });
+  }).catch(function () { console.error('Multiplayer: could not load mp/player.bin'); });
 
   // ---------- pose: relaxed arms, legs and arms swinging with walking speed ----------
   function mul(a, b) { var o = new Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3]; return o; }
@@ -263,7 +263,7 @@ window.fetch = async function (url, options) {
   }
   var I = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
   function pose(q) {
-    var B = model.bones, J = model.joints, out = new Float32Array(B.length * 16), M = {};
+    var B = model.bones, J = model.joints, out = new Float32Array(80 * 16), M = {};
     var swing = Math.sin(q.phase) * q.walk;
     function at(n) { return J[B.indexOf(n)]; }
     ['L', 'R'].forEach(function (side) {
@@ -277,12 +277,13 @@ window.fetch = async function (url, options) {
       M[side + ' UpperArm'] = M[side + ' Forearm'] = M[side + ' Hand'] = M[side + ' Finger0'] = arm;
     });
     B.forEach(function (n, i) { out.set(M[n] || I, i * 16); });
+    for (var z = B.length; z < 80; z++) out.set(I, z * 16);
     return out;
   }
   function setup() {
     function sh(t, s) { var x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }
     var p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nlayout(location=0)in vec3 a;layout(location=1)in vec3 n;layout(location=2)in vec2 uv;layout(location=3)in vec4 bi;layout(location=4)in vec4 bw;uniform mat4 vp;uniform mat4 bones[20];uniform vec4 t;out vec2 v;out float l;void main(){mat4 m=bones[int(bi.x)]*bw.x+bones[int(bi.y)]*bw.y+bones[int(bi.z)]*bw.z+bones[int(bi.w)]*bw.w;vec3 q=(m*vec4(a,1.)).xyz;vec3 nn=normalize(mat3(m)*n);float s=sin(t.w),k=cos(t.w);vec3 w=vec3(q.x*k+q.z*s,q.y,q.z*k-q.x*s)+t.xyz;vec3 wn=vec3(nn.x*k+nn.z*s,nn.y,nn.z*k-nn.x*s);l=0.6+0.5*abs(dot(wn,normalize(vec3(.4,.8,.3))));v=uv;gl_Position=vp*vec4(w,1.);}'));
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nlayout(location=0)in vec3 a;layout(location=1)in vec3 n;layout(location=2)in vec2 uv;layout(location=3)in vec4 bi;layout(location=4)in vec4 bw;uniform mat4 vp;uniform mat4 bones[80];uniform vec4 t;out vec2 v;out float l;void main(){mat4 m=bones[int(bi.x)]*bw.x+bones[int(bi.y)]*bw.y+bones[int(bi.z)]*bw.z+bones[int(bi.w)]*bw.w;vec3 q=(m*vec4(a,1.)).xyz;vec3 nn=normalize(mat3(m)*n);float s=sin(t.w),k=cos(t.w);vec3 w=vec3(q.x*k+q.z*s,q.y,q.z*k-q.x*s)+t.xyz;vec3 wn=vec3(nn.x*k+nn.z*s,nn.y,nn.z*k-nn.x*s);l=0.6+0.5*abs(dot(wn,normalize(vec3(.4,.8,.3))));v=uv;gl_Position=vp*vec4(w,1.);}'));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float;in vec2 v;in float l;uniform sampler2D tx;uniform float has;out vec4 o;void main(){vec3 c=has>0.5?texture(tx,v).rgb:vec3(.16,.16,.18);o=vec4(c*l,1.);}'));
     gl.linkProgram(p);
     var vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer();
