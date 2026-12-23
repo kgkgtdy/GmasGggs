@@ -245,6 +245,61 @@ window.fetch = async function (url, options) {
     return O.bindFramebuffer.call(this, target, f);
   };
 
+
+  // ---------- prop spawn hook: the patched game calls import a.vh(asset, pos, rot) when a prop spawns ----------
+  window.__spawns = []; window.__mem = null;
+  var service = 0, assets = {}, queue = [], replaying = false, onLocalSpawn = null;
+  function mem() { return new DataView(window.__mem.buffer); }
+  function str(dv, p) { var o = '', n = p ? dv.getUint32(p + 8, true) : 0; for (var i = 0; i < Math.min(n, 80); i++) o += String.fromCharCode(dv.getUint16(p + 12 + 2 * i, true)); return o; }
+  function vec(dv, p) { return [dv.getFloat32(p, true), dv.getFloat32(p + 4, true), dv.getFloat32(p + 8, true)]; }
+  // first step of the game's SpawnAssetAsync: pos/rot point into its state struct
+  function spawned(asset, pos, rot) {
+    var dv = mem(), name = str(dv, dv.getUint32(asset + 0x14, true)), source = dv.getInt32(pos + 0x18, true);
+    service = dv.getUint32(pos - 4, true); if (name) assets[name] = asset;
+    var ev = { n: name, p: vec(dv, pos), r: vec(dv, rot), u: vec(dv, pos + 12) };
+    window.__spawns.push({ name: name, source: source, pos: ev.p, replay: replaying, t: performance.now() }); if (window.__spawns.length > 200) window.__spawns.shift();
+    if (!replaying && source === 1 && name && onLocalSpawn) onLocalSpawn(ev);
+  }
+  // find a prop this game has not spawned yet: an object whose TechnicalName is `name`
+  function findAsset(name) {
+    if (assets[name]) return assets[name];
+    var known = Object.keys(assets)[0]; if (!known) return 0;
+    var dv = mem(), u = new Uint32Array(window.__mem.buffer), klass = dv.getUint32(dv.getUint32(assets[known] + 0x14, true), true), strs = new Set(), i;
+    for (i = 0; i + 3 + name.length / 2 < u.length; i++) if (u[i] === klass && u[i + 2] === name.length && str(dv, i * 4) === name) strs.add(i * 4);
+    if (!strs.size) return 0;
+    for (i = 5; i < u.length; i++) if (strs.has(u[i])) { var o = (i - 5) * 4; if (u[o >> 2] && u[(o + 8) >> 2] && u[(o + 0x10) >> 2]) return (assets[name] = o); }
+    return 0;
+  }
+  // called once a frame from PlayerController.Update; `b` is scratch memory the game then reads
+  function replay(b) {
+    replaying = false;
+    if (!queue.length || !service) return;
+    var ev = queue.shift(), asset = findAsset(ev.n); if (!asset) { window.__spawnErr = 'unknown prop ' + ev.n; return; }
+    var dv = mem();
+    dv.setUint32(b + 4, service, true); dv.setUint32(b + 8, asset, true); dv.setInt32(b + 12, 1, true); dv.setInt32(b + 16, 0, true);
+    for (var i = 0; i < 3; i++) { dv.setFloat32(b + 20 + 4 * i, ev.p[i], true); dv.setFloat32(b + 32 + 4 * i, ev.r[i], true); dv.setFloat32(b + 44 + 4 * i, ev.u[i], true); }
+    dv.setUint32(b, 1, true); replaying = true;
+  }
+  function wrapImports(imp) {
+    if (imp && imp.env && imp.env.memory && !window.__mem) window.__mem = imp.env.memory;
+    if (!imp || !imp.a || typeof imp.a.vh !== 'function' || imp.a.__gg) return;
+    var orig = imp.a.vh;
+    imp.a.vh = function (asset, pos, rot) {
+      // real glClearBufferuiv calls pass a GL buffer enum first
+      if (asset === 0x1800 || asset === 0x1801 || asset === 0x1802 || asset === 0x84F9) return orig.apply(this, arguments);
+      try { if (window.__mem) { if (asset === 0x47470001) replay(pos); else spawned(asset, pos, rot); } } catch (e) { window.__spawnErr = String(e); }
+    };
+    imp.a.__gg = 1;
+  }
+  var wi = WebAssembly.instantiate; WebAssembly.instantiate = function (src, imp) {
+    wrapImports(imp); return wi.apply(this, arguments).then(function (r) { var ins = r.instance || r; if (ins.exports) { var m = ins.exports.ek || ins.exports.memory; if (m instanceof WebAssembly.Memory) window.__mem = m; } return r; });
+  };
+  if (WebAssembly.instantiateStreaming) {
+    var wis = WebAssembly.instantiateStreaming; WebAssembly.instantiateStreaming = function (src, imp) {
+      wrapImports(imp); return wis.apply(this, arguments).then(function (r) { var ins = r.instance || r; if (ins.exports) { var m = ins.exports.ek || ins.exports.memory; if (m instanceof WebAssembly.Memory) window.__mem = m; } return r; });
+    };
+  }
+
   // ---------- avatar: the game's own friendly-soldier model (mp/player.bin, converted from male07 playermodel (steve_skin texture)) ----------
   var model = null, images = {}, R = null;
   fetch('mp/player.bin').then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (buf) {
@@ -379,6 +434,7 @@ window.fetch = async function (url, options) {
   function onMsg(m) {
     if (typeof m.i !== 'string' || !/^[0-9a-f]{12}$/.test(m.i)) return;
     if (m.bye) { peers.delete(m.i); return list(); }
+    if (m.s) return remoteSpawn(m);
     var q = peers.get(m.i), fresh = !q;
     if (!q) { if (peers.size >= 16) return; q = { id: m.i, phase: 0, walk: 0, has: false, x: 0, y: 0, z: 0, a: 0 }; peers.set(m.i, q); }
     q.seen = performance.now(); q.n = String(m.n || 'player').slice(0, 16); q.m = String(m.m || '').slice(0, 64);
@@ -389,7 +445,15 @@ window.fetch = async function (url, options) {
     }
     if (fresh) list();
   }
-  var lastSend = 0, lastKey = '';
+  var lastSend = 0, lastKey = '', seq = 0, seen = new Set();
+  function good(v) { return Array.isArray(v) && v.length === 3 && v.every(function (x) { return typeof x === 'number' && Math.abs(x) < 1e5; }); }
+  function remoteSpawn(m) {
+    var e = m.s, id = m.i + ':' + m.k;
+    if (seen.has(id)) return; seen.add(id); if (seen.size > 500) seen.clear();   // two brokers deliver twice
+    var q = peers.get(m.i); if (q && q.m && map && q.m !== map) return;
+    if (typeof e.n === 'string' && e.n.length <= 80 && good(e.p) && good(e.r) && good(e.u) && queue.length < 50) queue.push({ n: e.n, p: e.p, r: e.r, u: e.u });
+  }
+  onLocalSpawn = function (ev) { if (joined) worker.postMessage({ send: { i: myId, k: ++seq, s: ev } }); };
   function state() {
     var o = { i: myId, n: myName, m: map };
     if (haveVP && performance.now() - lastCamT < 3000) { o.p = cam.map(function (v) { return Math.round(v * 100) / 100; }); o.a = Math.round(Math.atan2(vp[3], vp[11]) * 100) / 100; }
@@ -520,7 +584,7 @@ window.fetch = async function (url, options) {
     draws.clear(); drawnThisFrame = false; gotVP = false;
   }
   addEventListener('DOMContentLoaded', function () { build(); requestAnimationFrame(frame); });
-  window.__mp = { onMsg: onMsg, state: state, info: function () { return { haveVP: haveVP, fwd: [vp[3], vp[7], vp[11]], cam: cam, map: map, peers: peers.size, links: links, scene: sceneFbo === undefined ? 'none' : sceneFbo === null ? 'screen' : 'fbo', func: sceneFunc }; } };
+  window.__mp = { onMsg: onMsg, sent: function () { return seq; }, state: state, info: function () { return { haveVP: haveVP, fwd: [vp[3], vp[7], vp[11]], cam: cam, map: map, peers: peers.size, links: links, scene: sceneFbo === undefined ? 'none' : sceneFbo === null ? 'screen' : 'fbo', func: sceneFunc }; } };
 })();
 </script>
 <!-- MP END -->
