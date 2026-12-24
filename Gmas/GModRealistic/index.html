@@ -205,7 +205,7 @@ window.fetch = async function (url, options) {
   };
   var BAKED = /backrooms|vvmall|aldi|sears|schoolhouse|itemtest|cookingshow|miside|nightlight|mallparking|liminaltarget|harvest|lockdown|resistance/;
   var map = '', openSky = false;
-  function sniff(u) { var m = /maps_scenes_assets__game_maps_(.+?)\.unity_/.exec(String(u && u.url || u)); if (m && m[1] !== map) { map = m[1]; statics.clear(); batches.clear(); histOK = false; ui(); } }
+  function sniff(u) { var m = /maps_scenes_assets__game_maps_(.+?)\.unity_/.exec(String(u && u.url || u)); if (m && m[1] !== map) { map = m[1]; liveNo++; pool.length = 0; statics.clear(); batches.clear(); histOK = false; ui(); } }
   var f0 = window.fetch; window.fetch = function (u) { sniff(u); return f0.apply(this, arguments); };
   var x0 = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { sniff(u); return x0.apply(this, arguments); };
   ['get', 'put'].forEach(function (k) {
@@ -223,6 +223,15 @@ window.fetch = async function (url, options) {
   function idOf(b) { var i = bufId.get(b); if (!i) bufId.set(b, i = nextId++); return i; }
   function active() { return !dead && S.tier > 0; }
 
+  var Q = { 35725: null, 34229: null, 34964: null, 34965: null, 35053: null, 34016: 33984, 2932: 513, 2930: true, 3107: [true, true, true, true], 3106: [0, 0, 0, 0], 2931: 1, 2885: 1029, 32824: 0, 10752: 0, 36010: null, 36006: null, 2978: null };
+  var TX = [], SM = [], ON = { 3024: true };
+  function hook(k, f) { var o = P[k]; P[k] = function (a, b, c, d) { f(a, b, c, d); return o.apply(this, arguments); }; }
+  P.getParameter = function (k) {
+    if (k === 32873) { var t = TX[Q[34016] - 33984]; return t || null; }
+    if (k === 35097) { var m = SM[Q[34016] - 33984]; return m || null; }
+    if (k in Q && !(k === 34965 && vao) && !(k === 2978 && !Q[2978])) { var v = Q[k]; return Array.isArray(v) ? v.slice() : v; }
+    return N.getParameter.call(this, k);
+  };
   P.linkProgram = function (p) {
     var fs = '', vs = '';
     (N.getAttachedShaders.call(this, p) || []).forEach(function (s) { if (s.__gmr) { if (s.__gmr.indexOf('gl_Position') > 0) vs = s.__gmr; else fs = s.__gmr; } });
@@ -248,8 +257,9 @@ window.fetch = async function (url, options) {
   P.bindBufferRange = function (t, i, b, o, s) { if (t === 35345 && i === 1) { ubo1 = b; uboOff = o; } return N.bindBufferRange.call(this, t, i, b, o, s); };
   P.bindBufferBase = function (t, i, b) { if (t === 35345 && i === 1) { ubo1 = b; uboOff = 0; } return N.bindBufferBase.call(this, t, i, b); };
   P.bufferSubData = function (t, o, src, so, n) {
+    if (t === 34962 && arr) arr.__dyn = frameNo;
     if ((t === 36663 || t === 35345) && curU && n >= 400 && src && src.BYTES_PER_ELEMENT === 1 && active()) {
-      var c = uboCPU.get(curU); if (!c || c.length < o + n) { var d = new Uint8Array(Math.max(o + n, 65536)); if (c) d.set(c); uboCPU.set(curU, c = d); }
+      var c = uboCPU.get(curU); if (!c || c.length < o + n) { var d = new Uint8Array(Math.max(o + n + 3 & ~3, 65536)); if (c) d.set(c); d.f = new Float32Array(d.buffer); uboCPU.set(curU, c = d); }
       c.set(src.subarray(so, so + n), o);
     }
     return N.bufferSubData.apply(this, arguments);
@@ -261,6 +271,27 @@ window.fetch = async function (url, options) {
     N.texParameteri.call(this, t, p, v);
     if (t === 3553 && p === 10241 && v === 9987) { if (aniso === null) { var e = this.getExtension('EXT_texture_filter_anisotropic'); aniso = e ? Math.min(16, this.getParameter(e.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 0; } if (aniso) N.texParameterf.call(this, t, 34046, aniso); }
   };
+
+  hook('useProgram', function (p) { Q[35725] = p; });
+  hook('bindVertexArray', function (v) { Q[34229] = v; });
+  hook('bindBuffer', function (t, b) { if (t === 34962) Q[34964] = b; else if (t === 34963) { if (!vao) Q[34965] = b; } else if (t === 35052) Q[35053] = b; });
+  hook('activeTexture', function (u) { Q[34016] = u; });
+  hook('bindTexture', function (t, x) { if (t === 3553) TX[Q[34016] - 33984] = x; });
+  hook('bindSampler', function (u, x) { SM[u] = x; });
+  hook('depthFunc', function (f) { Q[2932] = f; });
+  hook('depthMask', function (f) { Q[2930] = !!f; });
+  hook('colorMask', function (a, b, c, d) { Q[3107] = [!!a, !!b, !!c, !!d]; });
+  hook('clearColor', function (a, b, c, d) { Q[3106] = [a, b, c, d]; });
+  hook('clearDepth', function (a) { Q[2931] = a; });
+  hook('cullFace', function (a) { Q[2885] = a; });
+  hook('polygonOffset', function (a, b) { Q[32824] = a; Q[10752] = b; });
+  hook('viewport', function (a, b, c, d) { Q[2978] = [a, b, c, d]; });
+  hook('enable', function (c) { ON[c] = true; });
+  hook('disable', function (c) { ON[c] = false; });
+  hook('deleteTexture', function (x) { if (!x) return; x.__dead = true; for (var i = 0; i < TX.length; i++) if (TX[i] === x) TX[i] = null; });
+  hook('deleteSampler', function (x) { for (var i = 0; i < SM.length; i++) if (x && SM[i] === x) SM[i] = null; });
+  hook('deleteBuffer', function (b) { if (!b) return; [34964, 34965, 35053].forEach(function (k) { if (Q[k] === b) Q[k] = null; }); });
+  hook('deleteFramebuffer', function (f) { if (!f) return; if (Q[36010] === f) Q[36010] = null; if (Q[36006] === f) { Q[36006] = null; fbo = null; } });
 
   function shaped() { var c = gl.canvas; return vpH > 64 && Math.abs(vpW / vpH - c.width / c.height) < 0.03; }
   function before(mode, count, type, ioff) {
@@ -288,18 +319,24 @@ window.fetch = async function (url, options) {
   function same(a, b) { for (var i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 1e-4) return false; return true; }
   function halton(i, b) { var f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 
+  var pool = [], liveNo = 0;
   function record(count, type, ioff) {
     if (prog.pos === -2) { prog.pos = N.getAttribLocation.call(gl, prog.p, 'in_POSITION0'); prog.uv = N.getAttribLocation.call(gl, prog.p, 'in_TEXCOORD0'); }
     var a = attr[prog.pos], cpu = ubo1 && uboCPU.get(ubo1); if (!a || a.ty !== 5126 || !cpu || uboOff + 64 > cpu.length) return;
-    if (N.isEnabled.call(gl, 3042)) return;
+    if (ON[3042]) return;
+    var ib = Q[34965]; if (!ib) return;
+    var fo = uboOff >> 2, cf = cpu.f, pr = pool[records.length];
+    if (pr && pr.ib === ib && pr.io === ioff && pr.n === count && pr.a.b === a.b && pr.a.of === a.of && pr.a.st === a.st && pr.cut === prog.cut && !pr.a.b.__dead && pr.live === liveNo) {
+      var pm = pr.M, eq = true; for (var z = 0; z < 16; z++) if (pm[z] !== cf[fo + z]) { eq = false; break; }
+      if (eq && (!pr.cut || pr.tex === (TX[prog.unit] || null)) && statics.get(pr.key) === pr) { pr.f = frameNo; pr.seen++; records.push(pr); return; }
+    }
     var M = new Float32Array(cpu.buffer.slice(uboOff, uboOff + 64)); if (!isFinite(M[0] + M[12]) || M[15] < 0.5) return;
-    var ib = N.getParameter.call(gl, 34965); if (!ib) return;
-    var r = { a: a, ib: ib, n: count, ty: type, io: ioff, M: M, uv: null, tex: null, f: frameNo };
+    var r = { a: a, ib: ib, n: count, ty: type, io: ioff, M: M, uv: null, tex: null, f: frameNo, cut: prog.cut, live: liveNo, key: '' };
     if (prog.cut) {
       if (prog.tex === undefined) prog.tex = N.getUniformLocation.call(gl, prog.p, '_BaseMap');
       if (prog.tex && prog.uv >= 0) {
-        var at = N.getParameter.call(gl, 34016); N.activeTexture.call(gl, 33984 + N.getUniform.call(gl, prog.p, prog.tex));
-        r.tex = N.getParameter.call(gl, 32873); r.uv = attr[prog.uv]; N.activeTexture.call(gl, at);
+        if (prog.unit === undefined) prog.unit = N.getUniform.call(gl, prog.p, prog.tex);
+        r.tex = TX[prog.unit] || null; r.uv = attr[prog.uv];
       }
     }
     var bk = idOf(a.b) + '_' + idOf(ib), b = batches.get(bk);
@@ -308,8 +345,8 @@ window.fetch = async function (url, options) {
     if (b.parts.size < 8) b.parts.add(ioff);
     r.batch = b;
     var key = bk + '_' + ioff + '_' + a.of + '_' + M[12].toFixed(2) + '_' + M[13].toFixed(2) + '_' + M[14].toFixed(2) + '_' + M[0].toFixed(2) + '_' + M[2].toFixed(2);
-    var old = statics.get(key); r.seen = old ? old.seen + 1 : 1; statics.set(key, r);
-    records.push(r);
+    var old = statics.get(key); r.seen = old ? old.seen + 1 : 1; r.key = key; statics.set(key, r);
+    pool[records.length] = r; records.push(r);
   }
   ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'].forEach(function (k) {
     P[k] = function (m, a, b, c) { before(k === 'drawElements' ? m : -1, a, b, c); return N[k].apply(this, arguments); };
@@ -321,8 +358,9 @@ window.fetch = async function (url, options) {
         if (camSet && !worldDone && fbo === sceneF && sceneN > 3) { worldDone = true; guard(worldPass); }
         else if (worldDone && !lensDone && !f) { lensDone = true; guard(lensPass); }
       }
-      fbo = f;
+      fbo = f; Q[36006] = f;
     }
+    if (target !== 36009) Q[36010] = f;
     return N.bindFramebuffer.call(this, target, f);
   };
   function nextFrame() {
@@ -343,10 +381,10 @@ window.fetch = async function (url, options) {
   var CAPS = [3042, 2884, 2929, 3089, 2960, 32823, 32926];
   function guard(fn) {
     if (!setup()) return;
-    var G = function (p) { return N.getParameter.call(gl, p); }, i;
+    var i, G = function (p) { return P.getParameter.call(gl, p); };
     var st = { p: G(35725), v: G(34229), ab: G(34964), at: G(34016), vp: G(2978), cm: G(3107), dm: G(2930), df: G(2932), rf: G(36010), df2: G(36006), cc: G(3106), pb: G(35053), cd: G(2931), cf: G(2885), po: [G(32824), G(10752)] };
-    var caps = CAPS.map(function (c) { return N.isEnabled.call(gl, c); }), tx = [], tc = [], ta = [], sm = [];
-    for (i = 0; i < 8; i++) { g.activeTexture(33984 + i); tx[i] = G(32873); sm[i] = G(35097); g.bindSampler(i, null); }
+    var caps = CAPS.map(function (c) { return !!ON[c]; }), tx = [], tc = [], ta = [], sm = [];
+    for (i = 0; i < 8; i++) { tx[i] = TX[i] || null; sm[i] = SM[i] || null; if (sm[i]) g.bindSampler(i, null); }
     CAPS.forEach(function (c) { g.disable(c); }); g.colorMask(true, true, true, true); g.depthMask(false);
     try { fn(); } catch (e) { dead = true; console.error('Realism graphics turned off: ' + (e && e.message || e)); ui(); }
     for (i = 0; i < 8; i++) { g.activeTexture(33984 + i); g.bindTexture(3553, tx[i]); g.bindSampler(i, sm[i]); }
@@ -412,9 +450,9 @@ window.fetch = async function (url, options) {
     var c = T[S.tier];
     if (R && R.w === w && R.h === h && R.tier === S.tier) return;
     if (R) [R.col, R.geo, R.ao, R.ao2, R.vol, R.hdr, R.hist, R.lens, R.bloom, R.up, R.exp, R.sh].forEach(kill);
-    var hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
-    R = { w: w, h: h, tier: S.tier, col: tex(w, h, 32856), geo: Object.assign(tex(hw, hh, f32 ? 34836 : 34842), { depth: true }), ao: tex(hw, hh, 34842), ao2: tex(hw, hh, 34842), vol: tex(hw, hh, 34842), hdr: tex(w, h, 34842), hist: [tex(w, h, 34842), tex(w, h, 34842)], lens: tex(w, h, 32856), bloom: [], up: [], exp: [tex(1, 1, 34842), tex(1, 1, 34842)], sh: [shadowTex(c.sm), shadowTex(c.sm)], out: new WeakMap() };
-    for (var i = 0, bw = hw, bh = hh; i < c.bloom && bw > 6 && bh > 6; i++) { R.bloom.push(tex(bw, bh, 34842)); R.up.push(tex(bw, bh, 34842)); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
+    var k = Math.max(2, Math.ceil(w / 1000)), hw = Math.ceil(w / k), hh = Math.ceil(h / k), bw0 = Math.ceil(w / 2), bh0 = Math.ceil(h / 2);
+    R = { w: w, h: h, tier: S.tier, col: tex(w, h, 32856), geo: Object.assign(tex(hw, hh, f32 ? 34836 : 34842), { depth: true }), k: k, ao: tex(hw, hh, 34842), ao2: tex(hw, hh, 34842), vol: tex(hw, hh, 34842), hdr: tex(w, h, 34842), hist: [tex(w, h, 34842), tex(w, h, 34842)], lens: tex(w, h, 32856), bloom: [], up: [], exp: [tex(1, 1, 34842), tex(1, 1, 34842)], sh: [shadowTex(c.sm), shadowTex(c.sm)], out: new WeakMap() };
+    for (var i = 0, bw = bw0, bh = bh0; i < c.bloom && bw > 6 && bh > 6; i++) { R.bloom.push(tex(bw, bh, 34842)); R.up.push(tex(bw, bh, 34842)); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
     histOK = false;
   }
   function invert(m) {
@@ -469,15 +507,18 @@ window.fetch = async function (url, options) {
     var up = Math.abs(sun[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], X = norm(cross(up, sun)), Y = cross(sun, X);
     g.useProgram(P0.p); g.bindVertexArray(shadowVAO); g.enable(2929); g.depthFunc(515); g.depthMask(true); g.clearDepth(1); g.enable(32823); g.polygonOffset(1.6, 2.5);
     g.uniform1i(P0.u.tx.l, 0); g.activeTexture(33984);
+    var sig = list.length;
+    list.forEach(function (r) { var m = r.M; sig = (sig * 31 + r.io + r.n * 7 + m[12] * 97 + m[13] * 193 + m[14] * 389 + m[0] * 53 + m[2] * 71 + m[5] * 29 + m[9] * 17) % 1e9; if (r.a.b.__dyn > frameNo - 30 || r.batch && r.seen < 30) sig += frameNo; });
     todo.forEach(function (i) {
       var s = R.sh[i], rad = i ? 170 : 26, push = i ? 70 : 14, c = [cam.eye[0] + cam.fwd[0]*push, cam.eye[1] + cam.fwd[1]*push*0.3, cam.eye[2] + cam.fwd[2]*push], q = 2 * rad / s.w, D = 420;
       var cx = Math.round(dot(c, X) / q) * q, cy = Math.round(dot(c, Y) / q) * q, cz = dot(c, sun), k = 1 / rad, z = -1 / D;
       s.M.set([X[0]*k, Y[0]*k, sun[0]*z, 0, X[1]*k, Y[1]*k, sun[1]*z, 0, X[2]*k, Y[2]*k, sun[2]*z, 0, -cx*k, -cy*k, -cz*z, 1]); s.when = frameNo;
+      var ms = s.M.join(); if (s.sig === sig && s.ms === ms) return; s.sig = sig; s.ms = ms;
       g.bindFramebuffer(36160, s.f); g.viewport(0, 0, s.w, s.w); g.clear(256); g.uniformMatrix4fv(P0.u.L.l, false, s.M);
       list.forEach(function (r) {
         g.uniformMatrix4fv(P0.u.M.l, false, r.M);
         g.bindBuffer(34962, r.a.b); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 3, 5126, false, r.a.st, r.a.of); g.bindBuffer(34963, r.ib);
-        var t = r.tex && r.uv && r.uv.b && !r.uv.b.__dead && g.isTexture(r.tex);
+        var t = r.tex && r.uv && r.uv.b && !r.uv.b.__dead && !r.tex.__dead;
         if (t) { g.bindBuffer(34962, r.uv.b); g.enableVertexAttribArray(1); g.vertexAttribPointer(1, 2, r.uv.ty, r.uv.no, r.uv.st, r.uv.of); g.bindTexture(3553, r.tex); } else g.disableVertexAttribArray(1);
         g.uniform1f(P0.u.cut.l, t ? 1 : 0); g.drawElements(4, r.n, r.ty, r.io);
       });
@@ -520,9 +561,9 @@ float shOne(vec3 p,float r,float a){vec3 q=(S0*vec4(p,1.)).xyz*.5+.5;bool nr=all
  float s=0.;for(int i=0;i<PCF_N;i++){float f=(float(i)+.5)/float(PCF_N),t=float(i)*2.39996+a*6.2832;vec2 o=vec2(cos(t),sin(t))*sqrt(f)*r*shT.x;vec3 k=vec3(q.xy+o,q.z);s+=nr?texture(sh0,k):texture(sh1,k);}return s/float(PCF_N);}
 float shFast(vec3 p){vec3 q=(S0*vec4(p,1.)).xyz*.5+.5;if(all(greaterThan(q,vec3(.02)))&&all(lessThan(q,vec3(.98))))return texture(sh0,q);q=(S1*vec4(p,1.)).xyz*.5+.5;if(any(lessThan(q,vec3(.01)))||any(greaterThan(q,vec3(.99))))return 1.;return texture(sh1,q);}
 `;
-  var GEO = LIB + `uniform sampler2D dep;out vec4 o;
+  var GEO = LIB + `uniform sampler2D dep;uniform float kk;out vec4 o;
 float L(vec2 u){return lin.x/(texture(dep,u).x*2.-1.-lin.y);}
-void main(){vec2 uv=(floor(gl_FragCoord.xy)*2.+.5)*px;float w=L(uv);vec2 e=px;vec3 p=ray(uv)*w;float a=L(uv+vec2(e.x,0)),b=L(uv-vec2(e.x,0)),c=L(uv+vec2(0,e.y)),d=L(uv-vec2(0,e.y));
+void main(){vec2 uv=min((floor(gl_FragCoord.xy)*kk+.5)*px,1.-px*.5);float w=L(uv);vec2 e=px;vec3 p=ray(uv)*w;float a=L(uv+vec2(e.x,0)),b=L(uv-vec2(e.x,0)),c=L(uv+vec2(0,e.y)),d=L(uv-vec2(0,e.y));
 vec3 dx=abs(a-w)<abs(b-w)?ray(uv+vec2(e.x,0))*a-p:p-ray(uv-vec2(e.x,0))*b,dy=abs(c-w)<abs(d-w)?ray(uv+vec2(0,e.y))*c-p:p-ray(uv-vec2(0,e.y))*d;
 vec3 n=normalize(cross(dx,dy));if(dot(n,p)>0.)n=-n;o=vec4(n,texture(dep,uv).x>.99999?6e4:min(w,5e4));}`;
   var AO = LIB + `uniform sampler2D geo,col;out vec4 o;
@@ -552,16 +593,16 @@ float a=lw(uv+vec2(px.x,0)),b=lw(uv-vec2(px.x,0)),e=lw(uv+vec2(0,px.y)),d=lw(uv-
 vec3 dx=abs(a-w)<abs(b-w)?ray(uv+vec2(px.x,0))*a-P:P-ray(uv-vec2(px.x,0))*b,dy=abs(e-w)<abs(d-w)?ray(uv+vec2(0,px.y))*e-P:P-ray(uv-vec2(0,px.y))*d;
 vec3 N=normalize(cross(dx,dy));if(dot(N,P)>0.)N=-N;float dist=length(P);
 vec3 A=abs(N);vec2 q=A.y>.6?W.xz:A.x>A.z?W.zy:W.xy;float nr=exp(-dist*.16);
-float g1=vn(q*38.),g2=vn(q*121.),gr=(g1*.6+g2*.4-.5)*nr;float gn=step(.5,skyMode)*smoothstep(.22,.42,(c.g-c.b)/(max(c.r,c.g)+.004))*smoothstep(.86,1.02,c.g/(c.r+.002))*smoothstep(.8,.95,N.y)*exp(-dist*.045);
+float gr=nr>.004?(vn(q*38.)*.6+vn(q*121.)*.4-.5)*nr:0.;float gn=step(.5,skyMode)*smoothstep(.22,.42,(c.g-c.b)/(max(c.r,c.g)+.004))*smoothstep(.86,1.02,c.g/(c.r+.002))*smoothstep(.8,.95,N.y)*exp(-dist*.045);
 if(gn>.01){vec2 gq=q+vec2(vn(q*3.),vn(q*3.+9.))*.35;float b1=vn(gq*vec2(95.,31.)),b2=vn(gq*vec2(37.,88.)+5.),cl=fbm(q*2.3),bl=max(b1,b2);c*=mix(1.,(.42+1.15*bl*bl+.30*b1*b2)*mix(.72,1.28,cl),gn);c=mix(c,c*mix(vec3(1.18,1.04,.62),vec3(.88,1.02,.82),vn(q*1.1+20.)),gn*.6);}
 c*=1.+gr*.30;
 float l0=lum(c),lx=lum(C(uv+vec2(px.x,0)))-lum(C(uv-vec2(px.x,0))),ly=lum(C(uv+vec2(0,px.y)))-lum(C(uv-vec2(0,px.y)));
 float flatK=step(abs(a+b-2.*w),.02*w)*step(abs(e+d-2.*w),.02*w)*exp(-dist*.05);
 vec3 bump=N-flatK*clamp(1.1/(l0+.08),0.,7.)*.42*(normalize(dx)*clamp(lx,-.12,.12)+normalize(dy)*clamp(ly,-.12,.12));
-bump+=nr*.10*(vec3(vn(q*90.),vn(q*90.+40.),vn(q*90.+80.))-.5);bump=normalize(bump);
+if(nr>.004)bump+=nr*.10*(vec3(vn(q*90.),vn(q*90.+40.),vn(q*90.+80.))-.5);bump=normalize(bump);
 vec4 G=texture(ao,uv);float occ=G.a,j=ign(gl_FragCoord.xy);
-float up=smoothstep(.90,.985,N.y),green=smoothstep(.22,.42,(c.g-c.b)/(max(c.r,c.g)+.004))*smoothstep(.80,1.,c.g/(c.r+.002)),pud=smoothstep(.46,.66,fbm(W.xz*.42+3.));
-float wt=clamp(wet,0.,2.)*up*(1.-green*.9)*exp(-dist*.006),pool=clamp(wt*pud,0.,1.),damp=clamp(wt*.45,0.,.6);
+float up=smoothstep(.90,.985,N.y),green=smoothstep(.22,.42,(c.g-c.b)/(max(c.r,c.g)+.004))*smoothstep(.80,1.,c.g/(c.r+.002)),wt=clamp(wet,0.,2.)*up*(1.-green*.9)*exp(-dist*.006),pud=skyMode>.5&&wt>.002?smoothstep(.46,.66,fbm(W.xz*.42+3.)):0.;
+float pool=clamp(wt*pud,0.,1.),damp=clamp(wt*.45,0.,.6);
 if(skyMode<.5){pool=0.;damp=0.;}
 vec3 alb=c*mix(1.,.52,clamp(pool+damp*.5,0.,1.));
 vec3 light=ambC*occ;float vis=0.,ndl=0.;
@@ -618,7 +659,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     U = { eye: cam.eye, r0: cam.r0, rx: cam.rx, ry: cam.ry, lin: cam.lin, vp: JVP, pvp: histOK ? prevVP : VP, S0: R.sh[0].M, S1: R.sh[1].M, sh0: R.sh[0], sh1: R.sh[1], shT: [1 / R.sh[0].w, 0], sun: sun, sunC: L.sun, ambC: L.amb, time: t, frame: frameNo % 1024, skyMode: L.sky, fogD: L.fog, hok: histOK ? 1 : 0, sunOn: on, wet: S.wet / 0.45 * L.wet * 0.6 };
     var full = [1 / w, 1 / h], half = [1 / R.geo.w, 1 / R.geo.h], H = R.hist[frameNo & 1], H0 = R.hist[frameNo + 1 & 1];
     copyTo(R.col);
-    pass('geo', GEO, R.geo, mix({ dep: sceneTex.d, px: full }));
+    pass('geo', GEO, R.geo, mix({ dep: sceneTex.d, px: full, kk: R.k }));
     pass('ao', AO, R.ao, mix({ geo: R.geo, col: R.col, px: half }));
     pass('aob', AOB, R.ao2, mix({ geo: R.geo, src: R.ao, px: half }));
     if (T[S.tier].vol && on) pass('vol', VOL, R.vol, mix({ geo: R.geo, px: half, volK: S.vol * 1.1 }));
@@ -1069,6 +1110,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     if (tags) {
       var W = innerWidth, H = innerHeight;
       if (tags.width !== W || tags.height !== H) { tags.width = W; tags.height = H; }
+      var any = peers.size > 0; if (tags.style.display !== (any ? '' : 'none')) tags.style.display = any ? '' : 'none';
       tg.clearRect(0, 0, W, H);
       var c = gl && gl.canvas, r = c && c.getBoundingClientRect();
       if (r && haveVP) visible().forEach(function (q) {
