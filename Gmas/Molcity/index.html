@@ -1519,7 +1519,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   function despawn(n) { n.away = true; n.hidden = true; n.state = 'away'; n.say = null; n.speaking = null; n.busy = false; if (BUB[n.id]) BUB[n.id].style.display = 'none'; }
   function crimSay(n, ev) {
     if (n.busy || n.away) return; n.busy = true;
-    ask(n, CRIMP[ev], 'crim:' + ev, 4).then(function (t) { return say(n, t, { force: true }); }).then(function () { n.busy = false; });
+    askSay(n, CRIMP[ev], 'crim:' + ev, 4).then(function () { n.busy = false; });
   }
   function simCrim(n, dt, dPl, cam) {
     var sk;
@@ -1628,11 +1628,11 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
       });
     }).then(function (eng) { L.engine = eng; L.state = 'ready'; L.progress = 1; setStatus(); pumpLLM(); }).catch(function (e) { L.state = 'fail'; L.text = String(e && e.message || e).slice(0, 60); setStatus(); });
   }
-  function llmAsk(messages, prio, maxTok) {
+  function llmAsk(messages, prio, maxTok, onFirst) {
     var L = BR.llm;
     return new Promise(function (ok) {
       if (L.state !== 'ready') return ok(null);
-      L.q.push({ m: messages, prio: prio || 0, ok: ok, tok: maxTok || 56, t: performance.now() });
+      L.q.push({ m: messages, prio: prio || 0, ok: ok, tok: maxTok || 44, t: performance.now(), onFirst: onFirst });
       L.q.sort(function (a, b) { return b.prio - a.prio || a.t - b.t; });
       pumpLLM();
     });
@@ -1640,16 +1640,24 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   function pumpLLM() {
     var L = BR.llm; if (L.busy || !L.engine || !L.q.length) return;
     var job = L.q.shift(); L.busy = true;
-    if (job.prio < 5 && performance.now() - job.t > 20000) { L.busy = false; job.ok(null); return pumpLLM(); }
-    L.engine.chat.completions.create({ messages: job.m, max_tokens: job.tok, temperature: 0.85, top_p: 0.92, frequency_penalty: 0.4 }).then(function (r) {
-      L.busy = false; job.ok(r.choices && r.choices[0] && r.choices[0].message.content || null); pumpLLM();
-    }).catch(function () { L.busy = false; job.ok(null); pumpLLM(); });
+    if (job.prio < 5 && performance.now() - job.t > 12000) { L.busy = false; job.ok(null); return pumpLLM(); }
+    var acc = '', fired = false;
+    var fin = function (v) { L.busy = false; job.ok(v); pumpLLM(); };
+    L.engine.chat.completions.create({ messages: job.m, max_tokens: job.tok, temperature: 0.85, top_p: 0.92, frequency_penalty: 0.4, stream: true }).then(function (stream) {
+      return (async function () {
+        for await (var ch of stream) {
+          var d = ch.choices && ch.choices[0] && ch.choices[0].delta && ch.choices[0].delta.content; if (!d) continue; acc += d;
+          if (job.onFirst && !fired) { var m = acc.match(/^[\s\S]*?[.!?](?=\s|$)/); if (m && m[0].replace(/[^A-Za-z]/g, '').length >= 6) { fired = true; try { job.onFirst(m[0]); } catch (e) {} } }
+        }
+        fin(acc || null);
+      })();
+    }).catch(function () { fin(acc || null); });
   }
   function loadVoices(att) {
     att = att || 0; var T = BR.tts; if (att === 0 && (T.state === 'loading' || T.state === 'ready')) return;
     T.state = 'loading'; T.progress = 0; T.files = {}; setStatus(); var TTS_LIB = TTS_LIBS[att];
     var retry = function (why) { try { T.worker && T.worker.terminate(); } catch (e) {} T.worker = null; if (att + 1 < TTS_LIBS.length) loadVoices(att + 1); else { T.state = 'fail'; T.text = String(why || 'voice engine blocked').slice(0, 60); setStatus(); } };
-    var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:function(p){self.postMessage({prog:p})}});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
+    var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{var pc=function(p){self.postMessage({prog:p})};if(self.navigator&&navigator.gpu){try{tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"fp32",device:"webgpu",progress_callback:pc});await tts.generate("Hi.",{voice:"af_heart"})}catch(e0){tts=null}}if(!tts)tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:pc});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
     try {
       var w = T.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
       w.onerror = function () { if (T.state !== 'ready') retry('voice engine blocked'); };
@@ -1663,6 +1671,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
       w.postMessage({ init: 1 });
     } catch (e) { retry(e); }
   }
+  function prepClip(n, text) { return BR.tts.state === 'ready' && playerDist(n) < 40 ? ttsMake(text, n) : Promise.resolve(null); }
   function ttsMake(text, n) {
     var T = BR.tts;
     return new Promise(function (ok) {
@@ -1672,7 +1681,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   }
   function pumpTTS() {
     var T = BR.tts; if (T.busy || T.state !== 'ready' || !T.q.length) return;
-    var job = T.q.shift(); if (performance.now() - job.t > 12000) { job.ok(null); return pumpTTS(); }
+    var job = T.q.shift(); if (performance.now() - job.t > 7000) { job.ok(null); return pumpTTS(); }
     T.busy = true; T.pend[job.id] = job; T.worker.postMessage({ say: 1, id: job.id, text: job.text, voice: job.voice, g: job.g, speed: job.speed });
   }
 
@@ -1716,12 +1725,12 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     s = s.replace(/\b(blood\w*|bleed\w*|gore|gory)\b/gi, 'pain');
     return s;
   }
-  function ask(n, userText, event, prio) {
+  function ask(n, userText, event, prio, onFirst) {
     var msgs = [{ role: 'system', content: persona(n, event === 'hit' ? ' The player just hit you with a crowbar. React in character, upset or scared, in one short sentence. Do not describe any injury.' : '') }];
     n.mem.slice(-8).forEach(function (m) { msgs.push(m); });
     if (event === 'hit') msgs.push({ role: 'user', content: '[The stranger just whacked you with a crowbar.]' });
     else msgs.push({ role: 'user', content: userText });
-    return llmAsk(msgs, prio === undefined ? 10 : prio).then(function (r) {
+    return llmAsk(msgs, prio === undefined ? 10 : prio, 44, onFirst).then(function (r) {
       var out = clean(r); if (!out) out = fallbackReply(n, userText, event);
       if (event !== 'hit') { n.mem.push({ role: 'user', content: userText }); n.mem.push({ role: 'assistant', content: out }); } else { n.mem.push({ role: 'user', content: '[The stranger hit you with a crowbar.]' }); n.mem.push({ role: 'assistant', content: out }); }
       if (n.mem.length > 16) n.mem.splice(0, n.mem.length - 16);
@@ -1729,6 +1738,14 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     });
   }
 
+  function askSay(n, userText, event, prio, hooks) {
+    hooks = hooks || {}; var first = null, p = null;
+    return ask(n, userText, event, prio, function (raw) { first = clean(raw); if (first && first !== 'Hm, okay.') { if (hooks.start) hooks.start(first); p = say(n, first, { force: true }); } else first = null; }).then(function (full) {
+      if (hooks.full) hooks.full(full);
+      if (p && first) { var rest = full.indexOf(first) === 0 ? full.slice(first.length).trim() : ''; return p.then(function () { return rest ? say(n, rest, { force: true }) : null; }).then(function () { return full; }); }
+      return say(n, full, { force: true }).then(function () { return full; });
+    });
+  }
   var BUB = [];
   function bubbleFor(n) { var b = BUB[n.id]; if (b) return b; b = document.createElement('div'); b.style.cssText = 'position:fixed;left:0;top:0;transform:translate(-50%,-100%);max-width:240px;padding:6px 10px;border-radius:12px;background:rgba(18,20,26,.86);color:#fff;font:600 14px/1.25 ' + FONT + ';text-align:center;pointer-events:none;z-index:9997;display:none;box-shadow:0 2px 8px #0008'; var nm = document.createElement('div'); nm.style.cssText = 'font:700 11px ' + FONT + ';color:#ffd36b;margin-bottom:2px'; var tx = document.createElement('div'); b.appendChild(nm); b.appendChild(tx); b.nm = nm; b.tx = tx; document.body.appendChild(b); BUB[n.id] = b; return b; }
   function bubbles(dt) { }
@@ -1783,17 +1800,20 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
           u.onend = end; u.onerror = end; ss.speak(u); setTimeout(end, (dur + 5) * 1000);
         } catch (e) { start(null); }
       };
-      if (BR.tts.state === 'ready' && d < 40) ttsMake(text, n).then(function (c) { if (c) start(c); else browserVoice(); }); else if (BR.tts.state !== 'off' && STORE.mode === 'ai') browserVoice(); else start(null);
+      if (BR.tts.state === 'ready' && d < 40) {
+        var settled = false, tm = setTimeout(function () { if (!settled) { settled = true; browserVoice(); } }, 2200);
+        (opts.clipP || ttsMake(text, n)).then(function (c) { if (settled) return; settled = true; clearTimeout(tm); if (c) start(c); else browserVoice(); });
+      } else if (BR.tts.state !== 'off' && STORE.mode === 'ai') browserVoice(); else start(null);
     });
   }
 
   var CONV = [];
   function ambientGreet(n) {
     if (n.busy) return; n.busy = true;
-    ask(n, '[A stranger stops in front of you on the sidewalk. Say a quick friendly or curious line to them.]', null, 1).then(function (t) { return say(n, t); }).then(function () { n.busy = false; });
+    askSay(n, '[A stranger stops in front of you on the sidewalk. Say a quick friendly or curious line to them.]', null, 1).then(function () { n.busy = false; });
   }
   function startConv(a, b, topic) {
-    var cv = { a: a, b: b, turns: 0, max: 3 + Math.floor(Math.random() * 3), log: [], topic: topic, done: false };
+    var cv = { a: a, b: b, turns: 0, gi: 0, pre: null, max: 3 + Math.floor(Math.random() * 3), log: [], topic: topic, done: false };
     CONV.push(cv); a.busy = b.busy = true; a.convWith = b; b.convWith = a;
     [a, b].forEach(function (n) { n.prevState = n.state; n.state = 'chat'; n.stateT = 0; });
     a.lookAt = b; b.lookAt = a;
@@ -1803,21 +1823,27 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     cv.done = true; var i = CONV.indexOf(cv); if (i >= 0) CONV.splice(i, 1);
     [cv.a, cv.b].forEach(function (n) { n.busy = false; n.convWith = null; n.lookAt = null; n.cool = 25 + Math.random() * 40; n.state = n.spot !== null ? 'stand' : 'walk'; n.stateT = 0; });
   }
-  function runConv(cv) {
-    if (cv.done) return;
-    var speaker = cv.turns % 2 ? cv.b : cv.a, other = speaker === cv.a ? cv.b : cv.a;
-    if (cv.turns >= cv.max || playerDist(cv.a) > 55 || cv.a.state === 'hit' || cv.b.state === 'hit' || cv.a.state === 'talk' || cv.b.state === 'talk') return endConv(cv);
-    var msgs = [{ role: 'system', content: persona(speaker, ' You are chatting with ' + other.name + ', a ' + other.job + '. Topic to start with: ' + cv.topic + '. Keep the conversation going naturally and react to what they just said.') }];
+  function genLine(cv) {
+    var gi = cv.gi++, speaker = gi % 2 ? cv.b : cv.a, other = speaker === cv.a ? cv.b : cv.a;
+    var msgs = [{ role: 'system', content: persona(speaker, ' You are chatting with ' + other.name + ', a ' + other.job + '. Topic to start with: ' + cv.topic + '. Keep the conversation going naturally and react to what they just said.' + (gi === cv.max - 1 ? ' (This is your last line. Wrap up and say goodbye.)' : '')) }];
     cv.log.forEach(function (l) { msgs.push({ role: l.who === speaker ? 'assistant' : 'user', content: l.text }); });
     if (!cv.log.length) msgs.push({ role: 'user', content: '[Start the conversation with ' + other.name + ' about ' + cv.topic + '.]' });
-    var last = cv.turns === cv.max - 1 ? ' (This is your last line. Wrap up and say goodbye.)' : '';
-    if (last) msgs[0].content += last;
-    llmAsk(msgs, 2).then(function (r) {
+    return llmAsk(msgs, 2, 40).then(function (r) {
       var t = clean(r);
-      if (!t) t = cv.turns === 0 ? pick(FALLBACK.chat) : (cv.turns === cv.max - 1 ? pick(FALLBACK.bye) : pick(FALLBACK.answer));
+      if (!t || t === 'Hm, okay.') t = gi === 0 ? pick(FALLBACK.chat) : (gi === cv.max - 1 ? pick(FALLBACK.bye) : pick(FALLBACK.answer));
       cv.log.push({ who: speaker, text: t });
-      return say(speaker, t);
-    }).then(function () { cv.turns++; setTimeout(function () { runConv(cv); }, 300 + Math.random() * 500); });
+      return { speaker: speaker, t: t, clipP: prepClip(speaker, t) };
+    });
+  }
+  function runConv(cv) {
+    if (cv.done) return;
+    if (cv.turns >= cv.max || playerDist(cv.a) > 55 || cv.a.state === 'hit' || cv.b.state === 'hit' || cv.a.state === 'talk' || cv.b.state === 'talk') return endConv(cv);
+    if (!cv.pre) cv.pre = genLine(cv);
+    cv.pre.then(function (line) {
+      if (cv.done) return;
+      cv.turns++; cv.pre = cv.gi < cv.max ? genLine(cv) : null;
+      return say(line.speaker, line.t, { clipP: line.clipP });
+    }).then(function () { setTimeout(function () { runConv(cv); }, 120 + Math.random() * 250); });
   }
   var convT = 0;
   function conversations(dt) {
@@ -1893,12 +1919,13 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     UI.chat.style.display = 'block'; UI.title.textContent = n.name + ' · ' + n.job; UI.log.textContent = ''; UI.hint.style.display = 'none';
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(function () { UI.input.focus(); }, 30);
-    if (!n.metPlayer) { n.metPlayer = true; ask(n, '[A stranger walks up to you and wants to chat. Greet them.]', null, 20).then(function (t) { logLine(n.name, t, false); say(n, t, { force: true }); }); }
+    if (!n.metPlayer) { n.metPlayer = true; askSay(n, '[A stranger walks up to you and wants to chat. Greet them.]', null, 20, { full: function (t) { logLine(n.name, t, false); } }); }
   }
   function sendChat() {
     var t = UI.input.value.trim(); if (!t || !chatNpc) return; UI.input.value = ''; logLine('You', t, true); var n = chatNpc;
     n.thinking = true; var tk = el('div', 'margin:2px 0;opacity:.6;font-weight:400', n.name + ' is thinking…'); UI.log.appendChild(tk); UI.log.scrollTop = UI.log.scrollHeight;
-    ask(n, t, null, 20).then(function (r) { if (tk.parentNode) tk.parentNode.removeChild(tk); n.thinking = false; logLine(n.name, r, false); say(n, r, { force: true }); });
+    var gone = function () { if (tk.parentNode) tk.parentNode.removeChild(tk); n.thinking = false; };
+    askSay(n, t, null, 20, { start: gone, full: function (r) { gone(); logLine(n.name, r, false); } });
   }
   function closeChat() {
     if (!chatOpen) return; chatOpen = false; var n = chatNpc; chatNpc = null; UI.chat.style.display = 'none'; UI.input.blur();
@@ -1941,7 +1968,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     n.moodT = ST.t + 90; n.busy = true; thud(n);
     var delay = 650;
     if (n.crim) { n.busy = false; setTimeout(function () { crimSay(n, n.ko ? 'down' : 'hit'); }, delay); }
-    else setTimeout(function () { ask(n, '', 'hit', 30).then(function (t) { n.busy = false; return say(n, t, { force: true }); }); }, delay);
+    else setTimeout(function () { askSay(n, '', 'hit', 30).then(function () { n.busy = false; }); }, delay);
   }
   function active() { var m = API && API.map ? API.map() : ''; return STORE.on !== false && /bigcity|construct13|pinehouse/.test(m || ''); }
 
