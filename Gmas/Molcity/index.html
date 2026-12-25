@@ -1148,14 +1148,15 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   'use strict';
   var API = null;
   var LLM_LIB = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-  var TTS_LIB = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm';
+  var TTS_LIBS = ['https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm', 'https://esm.sh/kokoro-js@1.2.1', 'https://cdn.jsdelivr.net/npm/kokoro-js@1.1.1/+esm'];
   var P = 60, LOT = 20;
   var C = function (i) { return (i - 1.5) * P; };
   var FONT = '"Trebuchet MS","Lucida Grande",Verdana,sans-serif';
   var PLACES = ['Molmart', 'Pizza Mol', 'the 24/7 Arcade', 'Auto Parts', 'the barber on Mol Ave', 'the Phone Shop', 'First Mol Bank', 'Mol Park', 'Pine Street'];
   var TOPICS = ['how busy Mol Ave is today', 'the new pizza at Pizza Mol', 'the high score at the 24/7 Arcade', 'rent prices around here', 'the weather lately', 'a rumor about somebody swinging a crowbar around town', 'what to do this weekend', 'the traffic on Pine Street', 'how slow the line at Molmart was', 'their phone screen cracking', 'a dog they saw in Mol Park', 'how late the buses run', 'their favorite song right now', 'the strange noise coming from Auto Parts', 'a good place to get coffee'];
-  var STORE = { mode: 'ask', model: 'Llama-3.2-1B-Instruct', vol: 0.9, bubbles: true };
+  var STORE = { mode: 'ai', model: 'Llama-3.2-1B-Instruct', vol: 0.9, bubbles: true };
   try { var sv = JSON.parse(localStorage.getItem('molcity_ai') || '{}'); for (var k in sv) STORE[k] = sv[k]; } catch (e) {}
+  if (STORE.v !== 3) { STORE.v = 3; STORE.mode = 'ai'; try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
   function save() { try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
 
   var ROSTER = [
@@ -1581,6 +1582,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   function inFront(n, p) { var dx = p[0] - n.x, dz = p[2] - n.z, d = Math.hypot(dx, dz) || 1; return (dx * Math.sin(n.yaw) + dz * Math.cos(n.yaw)) / d > 0.6; }
 
   var AUD = { ctx: null, master: null, active: null };
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (k) { window.addEventListener(k, function () { audio(); try { if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices(); } catch (e) {} }, true); });
   function audio() {
     if (AUD.ctx) { if (AUD.ctx.state === 'suspended') AUD.ctx.resume(); return AUD.ctx; }
     try { var C_ = window.AudioContext || window.webkitAudioContext; AUD.ctx = new C_(); AUD.master = AUD.ctx.createGain(); AUD.master.gain.value = STORE.vol; AUD.master.connect(AUD.ctx.destination); } catch (e) { AUD.ctx = null; }
@@ -1643,22 +1645,23 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
       L.busy = false; job.ok(r.choices && r.choices[0] && r.choices[0].message.content || null); pumpLLM();
     }).catch(function () { L.busy = false; job.ok(null); pumpLLM(); });
   }
-  function loadVoices() {
-    var T = BR.tts; if (T.state === 'loading' || T.state === 'ready') return;
-    T.state = 'loading'; T.progress = 0; setStatus();
+  function loadVoices(att) {
+    att = att || 0; var T = BR.tts; if (att === 0 && (T.state === 'loading' || T.state === 'ready')) return;
+    T.state = 'loading'; T.progress = 0; T.files = {}; setStatus(); var TTS_LIB = TTS_LIBS[att];
+    var retry = function (why) { try { T.worker && T.worker.terminate(); } catch (e) {} T.worker = null; if (att + 1 < TTS_LIBS.length) loadVoices(att + 1); else { T.state = 'fail'; T.text = String(why || 'voice engine blocked').slice(0, 60); setStatus(); } };
     var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:function(p){self.postMessage({prog:p})}});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
     try {
       var w = T.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
-      w.onerror = function () { if (T.state !== 'ready') { T.state = 'fail'; T.text = 'voice engine blocked'; setStatus(); } };
+      w.onerror = function () { if (T.state !== 'ready') retry('voice engine blocked'); };
       w.onmessage = function (e) {
         var d = e.data;
         if (d.prog) { var p = d.prog; if (p.file && p.total) { T.files[p.file] = [p.loaded || 0, p.total]; var l = 0, t = 0; for (var k in T.files) { l += T.files[k][0]; t += T.files[k][1]; } T.progress = t ? l / t : 0; setStatus(); } }
         else if (d.ready) { T.state = 'ready'; T.progress = 1; setStatus(); pumpTTS(); }
-        else if (d.fail && !d.id) { T.state = 'fail'; T.text = d.fail.slice(0, 60); setStatus(); }
+        else if (d.fail && !d.id) { retry(d.fail); }
         else if (d.id) { var job = T.pend[d.id]; delete T.pend[d.id]; T.busy = false; if (job) { if (d.audio) job.ok({ data: d.audio, rate: d.rate }); else job.ok(null); } pumpTTS(); }
       };
       w.postMessage({ init: 1 });
-    } catch (e) { T.state = 'fail'; T.text = String(e).slice(0, 60); setStatus(); }
+    } catch (e) { retry(e); }
   }
   function ttsMake(text, n) {
     var T = BR.tts;
@@ -1701,7 +1704,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   }
   function persona(n, extra) {
     return 'You are ' + n.name + ', a ' + n.age + ' year old ' + n.g.replace('m', 'man').replace('f', 'woman') + ' who works as a ' + n.job + ' in Molcity, a modern city with Mol Ave, Pine Street, Molmart, Pizza Mol, a 24/7 arcade, Auto Parts, a barber, a phone shop, First Mol Bank and Mol Park. Personality: ' + n.trait + '. Current mood: ' + n.mood + '. ' +
-      (n.crim ? 'You are a street criminal who attacks and robs strangers. Be menacing in short blunt sentences, but keep it PG-13: no slurs, no sexual content. ' : '') + 'Speak like a real person in casual spoken English. Reply with ONE or TWO short sentences, under 25 words total. No emojis, no asterisks, no stage directions, no quotation marks, no lists. Never say you are an AI. Never mention blood, gore or injuries.' + (extra || '');
+      (n.crim ? 'You are a street criminal who attacks and robs strangers. Be menacing in short blunt sentences, but keep it PG-13: no slurs, no sexual content. ' : '') + 'Speak like a real person in casual spoken English. Reply with ONE or TWO short sentences, under 25 words total. No emojis, no asterisks, no stage directions, no quotation marks, no lists. Never say you are an AI. Never ask the stranger for their name, age, address, phone number, workplace or any personal information, and do not ask who they are: you do not need to know. Keep to small talk, the city, and what is happening around you. Never mention blood, gore or injuries.' + (extra || '');
   }
   function clean(s) {
     if (!s) return '';
@@ -1709,6 +1712,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     var parts = s.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [s];
     s = parts.slice(0, 2).join(' ').trim();
     if (s.length > 170) s = s.slice(0, 170).replace(/\s+\S*$/, '') + '.';
+    s = s.replace(/[^.!?]*\b(what(?:'s| is| are)? (?:is )?your (?:name|age|number|address|email)|who are you|what should i call you|where do you live|how old are you|(?:your|got a) (?:phone|number|address|email|last name)|may i ask your name|your name)\b[^.!?]*[.!?]?/gi, ' ').replace(/\s+/g, ' ').trim() || 'Hm, okay.';
     s = s.replace(/\b(blood\w*|bleed\w*|gore|gory)\b/gi, 'pain');
     return s;
   }
@@ -1768,7 +1772,18 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
         n.speaking = { an: null };
         setTimeout(finish, dur * 1000);
       };
-      if (BR.tts.state === 'ready' && d < 40) ttsMake(text, n).then(start); else start(null);
+      var browserVoice = function () {
+        var ss = window.speechSynthesis; if (!ss || STORE.mode !== 'ai' || STORE.novoice || STORE.vol <= 0 || d > 35 || typeof SpeechSynthesisUtterance === 'undefined') return start(null);
+        try {
+          var vs = ss.getVoices().filter(function (v) { return /^en/i.test(v.lang); }), fem = n.g === 'f', pool = vs.filter(function (v) { return fem === /female|zira|samantha|susan|aria|jenny|hazel|karen|victoria|fiona|moira|tessa|allison|ava|serena|emma|salli|joanna|kimberly|google uk english female/i.test(v.name); });
+          if (!pool.length) pool = vs;
+          var u = new SpeechSynthesisUtterance(text); if (pool.length) u.voice = pool[n.id % pool.length]; u.lang = 'en-US'; u.pitch = 0.8 + (n.id % 6) * 0.1; u.rate = 0.95 + (n.id % 4) * 0.05; u.volume = Math.max(0, Math.min(1, STORE.vol * Math.max(0.15, 1 - d / 38)));
+          var dur = Math.max(1.6, text.length / 13 + 0.5), over = false, end = function () { if (over) return; over = true; finish(); };
+          n.say = { text: text, until: ST.t + dur + 1.5 }; n.speaking = { an: null };
+          u.onend = end; u.onerror = end; ss.speak(u); setTimeout(end, (dur + 5) * 1000);
+        } catch (e) { start(null); }
+      };
+      if (BR.tts.state === 'ready' && d < 40) ttsMake(text, n).then(function (c) { if (c) start(c); else browserVoice(); }); else if (BR.tts.state !== 'off' && STORE.mode === 'ai') browserVoice(); else start(null);
     });
   }
 
@@ -1833,8 +1848,8 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     UI.status = el('div', 'font-weight:400;white-space:pre-wrap;margin:0 0 8px'); panel.appendChild(UI.status);
     UI.barWrap = el('div', 'display:none;height:6px;border-radius:3px;background:#333;margin:0 0 8px;overflow:hidden'); UI.bar = el('div', 'height:100%;width:0;background:#4fb6ff'); UI.barWrap.appendChild(UI.bar); panel.appendChild(UI.barWrap);
     function btn(text, bg, fn) { var b = el('button', f + 'display:block;width:100%;margin:0 0 8px;padding:8px;border:0;border-radius:4px;color:#fff;cursor:pointer;background:' + bg, text); b.onclick = fn; panel.appendChild(b); return b; }
-    btn('Wake the citizens (AI brain + voices)', '#2e9e4f', function () { STORE.mode = 'ai'; save(); loadBrain(); loadVoices(); });
-    btn('Brain only (no voices)', '#1b7fe0', function () { STORE.mode = 'ai'; save(); loadBrain(); });
+    btn('Wake the citizens (AI brain + voices)', '#2e9e4f', function () { STORE.mode = 'ai'; STORE.novoice = false; save(); loadBrain(); loadVoices(); });
+    btn('Brain only (no voices)', '#1b7fe0', function () { STORE.mode = 'ai'; STORE.novoice = true; save(); loadBrain(); });
     var sel = el('select', f + 'display:block;width:100%;margin:0 0 8px;padding:6px;border-radius:4px;border:0');
     [['Llama-3.2-1B-Instruct', 'Llama 3.2 1B (smarter)'], ['SmolLM2-360M-Instruct', 'SmolLM2 360M (lighter)']].forEach(function (o) { var op = el('option', ''); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); }); sel.value = STORE.model; sel.onchange = function () { STORE.model = sel.value; save(); }; panel.appendChild(sel);
     var vl = el('div', 'font-weight:400;margin:0 0 4px', 'Voice volume'); panel.appendChild(vl);
@@ -1940,8 +1955,8 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     c.appendChild(el('div', 'font:700 20px ' + FONT + ';margin:0 0 8px', 'Wake up the citizens?'));
     c.appendChild(el('div', 'font-weight:400;margin:0 0 14px', 'Molcity people can think with a small AI that runs on your own computer and talk with real voices. It downloads about 1 GB the first time, then it is saved. You need a computer with WebGPU (recent Chrome or Edge).'));
     function b(t, bg, fn) { var x = el('button', 'display:block;width:100%;margin:0 0 8px;padding:10px;border:0;border-radius:6px;color:#fff;cursor:pointer;font:600 15px ' + FONT + ';background:' + bg, t); x.onclick = function () { document.body.removeChild(o); fn(); }; c.appendChild(x); }
-    b('Yes, wake them up', '#2e9e4f', function () { STORE.mode = 'ai'; save(); loadBrain(); loadVoices(); });
-    b('Brain only, no voices', '#1b7fe0', function () { STORE.mode = 'ai'; save(); loadBrain(); });
+    b('Yes, wake them up', '#2e9e4f', function () { STORE.mode = 'ai'; STORE.novoice = false; save(); loadBrain(); loadVoices(); });
+    b('Brain only, no voices', '#1b7fe0', function () { STORE.mode = 'ai'; STORE.novoice = true; save(); loadBrain(); });
     b('Not now (basic talking)', '#555', function () { STORE.mode = 'basic'; save(); BR.llm.state = 'off'; BR.tts.state = 'off'; setStatus(); });
     o.appendChild(c); o.setAttribute('data-npcui', '1'); document.body.appendChild(o);
     ['mousedown', 'click', 'pointerdown', 'touchstart'].forEach(function (k) { o.addEventListener(k, stop); });
@@ -1950,7 +1965,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   var wasActive = false, started = false;
   function watch() {
     var a = !!(API && ready && active());
-    if (a && !wasActive) { if (!NPCS.length) build(); NPCS.forEach(function (n) { n.hidden = n.away; }); waveT = 25; PL.hp = 100; PL.out = false; if (STORE.mode === 'ask') setTimeout(firstRun, 3500); else if (STORE.mode === 'ai') { loadBrain(); loadVoices(); if (STORE.mode === 'ai' && !localStorage.getItem('molcity_ai_voice_off')) { } } }
+    if (a && !wasActive) { if (!NPCS.length) build(); NPCS.forEach(function (n) { n.hidden = n.away; }); waveT = 25; PL.hp = 100; PL.out = false; if (STORE.mode === 'ai') { loadBrain(); if (!STORE.novoice) loadVoices(); } }
     if (!a && wasActive) { NPCS.forEach(function (n) { n.hidden = true; if (n.crim) { n.away = true; n.state = 'away'; } n.say = null; n.speaking = null; if (BUB[n.id]) BUB[n.id].style.display = 'none'; }); CONV.slice().forEach(endConv); if (chatOpen) closeChat(); if (UI.hint) UI.hint.style.display = 'none'; if (FX.wrap) FX.wrap.style.display = 'none'; }
     if (UI.chip && UI.chip.parentNode) UI.chip.parentNode.style.display = a ? 'block' : 'none';
     wasActive = a;
