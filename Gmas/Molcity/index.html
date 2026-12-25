@@ -1156,6 +1156,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   var TOPICS = ['how busy Mol Ave is today', 'the new pizza at Pizza Mol', 'the high score at the 24/7 Arcade', 'rent prices around here', 'the weather lately', 'a rumor about somebody swinging a crowbar around town', 'what to do this weekend', 'the traffic on Pine Street', 'how slow the line at Molmart was', 'their phone screen cracking', 'a dog they saw in Mol Park', 'how late the buses run', 'their favorite song right now', 'the strange noise coming from Auto Parts', 'a good place to get coffee'];
   var STORE = { mode: 'ai', model: 'Llama-3.2-1B-Instruct', vol: 0.9, bubbles: true };
   try { var sv = JSON.parse(localStorage.getItem('molcity_ai') || '{}'); for (var k in sv) STORE[k] = sv[k]; } catch (e) {}
+  if (STORE.boot) { STORE.boot = 0; STORE.mode = 'basic'; STORE.crashed = true; try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
   if (STORE.v !== 3) { STORE.v = 3; STORE.mode = 'ai'; try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
   function save() { try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
 
@@ -1615,6 +1616,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   function loadBrain() {
     var L = BR.llm; if (L.state === 'loading' || L.state === 'ready') return;
     if (!navigator.gpu) { L.state = 'fail'; L.text = 'no WebGPU in this browser'; setStatus(); return; }
+    STORE.boot = Date.now(); save();
     L.state = 'loading'; L.progress = 0; setStatus();
     navigator.gpu.requestAdapter().then(function (ad) {
       if (!ad) throw new Error('WebGPU is off');
@@ -1626,7 +1628,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
         return new Promise(function (ok, fail) { w.onerror = function () { fail(new Error('engine blocked')); }; w.addEventListener('message', function r(m) { if (m.data && m.data.gggsReady) { w.removeEventListener('message', r); ok(); } }); })
           .then(function () { return lib.CreateWebWorkerMLCEngine(w, id, { initProgressCallback: function (p) { L.progress = p.progress || 0; setStatus(); } }, { context_window_size: 2048 }); });
       });
-    }).then(function (eng) { L.engine = eng; L.state = 'ready'; L.progress = 1; setStatus(); pumpLLM(); }).catch(function (e) { L.state = 'fail'; L.text = String(e && e.message || e).slice(0, 60); setStatus(); });
+    }).then(function (eng) { L.engine = eng; L.state = 'ready'; L.progress = 1; STORE.boot = 0; save(); setStatus(); pumpLLM(); }).catch(function (e) { L.state = 'fail'; L.text = String(e && e.message || e).slice(0, 60); STORE.boot = 0; save(); setStatus(); });
   }
   function llmAsk(messages, prio, maxTok, onFirst) {
     var L = BR.llm;
@@ -1989,11 +1991,12 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     ['mousedown', 'click', 'pointerdown', 'touchstart'].forEach(function (k) { o.addEventListener(k, stop); });
     if (document.pointerLockElement) document.exitPointerLock();
   }
-  var wasActive = false, started = false;
+  var wasActive = false, started = false, aiAt = 0;
   function watch() {
     var a = !!(API && ready && active());
-    if (a && !wasActive) { if (!NPCS.length) build(); NPCS.forEach(function (n) { n.hidden = n.away; }); waveT = 25; PL.hp = 100; PL.out = false; if (STORE.mode === 'ai') { loadBrain(); if (!STORE.novoice) loadVoices(); } }
+    if (a && !wasActive) { if (!NPCS.length) build(); NPCS.forEach(function (n) { n.hidden = n.away; }); waveT = 25; PL.hp = 100; PL.out = false; if (STORE.mode === 'ai') { aiAt = Date.now() + 25000; } }
     if (!a && wasActive) { NPCS.forEach(function (n) { n.hidden = true; if (n.crim) { n.away = true; n.state = 'away'; } n.say = null; n.speaking = null; if (BUB[n.id]) BUB[n.id].style.display = 'none'; }); CONV.slice().forEach(endConv); if (chatOpen) closeChat(); if (UI.hint) UI.hint.style.display = 'none'; if (FX.wrap) FX.wrap.style.display = 'none'; }
+    if (a && aiAt && Date.now() > aiAt && STORE.mode === 'ai' && BR.llm.state === 'idle') { aiAt = 0; loadBrain(); if (!STORE.novoice) setTimeout(loadVoices, 4000); }
     if (UI.chip && UI.chip.parentNode) UI.chip.parentNode.style.display = a ? 'block' : 'none';
     wasActive = a;
   }
