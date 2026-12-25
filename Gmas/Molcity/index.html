@@ -1585,7 +1585,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
   ['pointerdown', 'keydown', 'touchstart'].forEach(function (k) { window.addEventListener(k, function () { audio(); try { if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices(); } catch (e) {} }, true); });
   function audio() {
     if (AUD.ctx) { if (AUD.ctx.state === 'suspended') AUD.ctx.resume(); return AUD.ctx; }
-    try { var C_ = window.AudioContext || window.webkitAudioContext; AUD.ctx = new C_(); AUD.master = AUD.ctx.createGain(); AUD.master.gain.value = STORE.vol; AUD.master.connect(AUD.ctx.destination); } catch (e) { AUD.ctx = null; }
+    try { var C_ = window.AudioContext || window.webkitAudioContext; AUD.ctx = new C_(); AUD.master = AUD.ctx.createGain(); AUD.comp = AUD.ctx.createDynamicsCompressor(); AUD.comp.threshold.value = -14; AUD.comp.ratio.value = 6; AUD.comp.connect(AUD.ctx.destination); AUD.master.gain.value = Math.min(3, STORE.vol * 2.4); AUD.master.connect(AUD.comp); } catch (e) { AUD.ctx = null; }
     return AUD.ctx;
   }
   function updateListener() {
@@ -1624,7 +1624,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
         var code = 'import { WebWorkerMLCEngineHandler } from ' + JSON.stringify(LLM_LIB) + ';var h = new WebWorkerMLCEngineHandler(); self.onmessage = function (m) { h.onmessage(m); };self.postMessage({ gggsReady: true });';
         var w = L.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
         return new Promise(function (ok, fail) { w.onerror = function () { fail(new Error('engine blocked')); }; w.addEventListener('message', function r(m) { if (m.data && m.data.gggsReady) { w.removeEventListener('message', r); ok(); } }); })
-          .then(function () { return lib.CreateWebWorkerMLCEngine(w, id, { initProgressCallback: function (p) { L.progress = p.progress || 0; setStatus(); } }); });
+          .then(function () { return lib.CreateWebWorkerMLCEngine(w, id, { initProgressCallback: function (p) { L.progress = p.progress || 0; setStatus(); } }, { context_window_size: 2048 }); });
       });
     }).then(function (eng) { L.engine = eng; L.state = 'ready'; L.progress = 1; setStatus(); pumpLLM(); }).catch(function (e) { L.state = 'fail'; L.text = String(e && e.message || e).slice(0, 60); setStatus(); });
   }
@@ -1657,7 +1657,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     att = att || 0; var T = BR.tts; if (att === 0 && (T.state === 'loading' || T.state === 'ready')) return;
     T.state = 'loading'; T.progress = 0; T.files = {}; setStatus(); var TTS_LIB = TTS_LIBS[att];
     var retry = function (why) { try { T.worker && T.worker.terminate(); } catch (e) {} T.worker = null; if (att + 1 < TTS_LIBS.length) loadVoices(att + 1); else { T.state = 'fail'; T.text = String(why || 'voice engine blocked').slice(0, 60); setStatus(); } };
-    var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{var pc=function(p){self.postMessage({prog:p})};if(self.navigator&&navigator.gpu){try{tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"fp32",device:"webgpu",progress_callback:pc});await tts.generate("Hi.",{voice:"af_heart"})}catch(e0){tts=null}}if(!tts)tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:pc});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
+    var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{var pc=function(p){self.postMessage({prog:p})};if(!tts)tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:pc});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
     try {
       var w = T.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
       w.onerror = function () { if (T.state !== 'ready') retry('voice engine blocked'); };
@@ -1773,9 +1773,9 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
         n.say = { text: text, until: ST.t + dur + 0.8 };
         if (clip && c) {
           try {
-            var buf = c.createBuffer(1, clip.data.length, clip.rate); buf.getChannelData(0).set(clip.data);
-            var src = c.createBufferSource(); src.buffer = buf; var pn = c.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = 2.5; pn.rolloffFactor = 1.3; pn.maxDistance = 60;
-            var an = c.createAnalyser(); an.fftSize = 512; var gn = c.createGain(); gn.gain.value = 1.2;
+            var buf = c.createBuffer(1, clip.data.length, clip.rate), pk = 0, di; for (di = 0; di < clip.data.length; di++) { var av = Math.abs(clip.data[di]); if (av > pk) pk = av; } var nk = pk > 0.01 ? Math.min(6, 0.92 / pk) : 1, cd = buf.getChannelData(0); for (di = 0; di < clip.data.length; di++) cd[di] = clip.data[di] * nk;
+            var src = c.createBufferSource(); src.buffer = buf; var pn = c.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = 5; pn.rolloffFactor = 0.7; pn.maxDistance = 60;
+            var an = c.createAnalyser(); an.fftSize = 512; var gn = c.createGain(); gn.gain.value = 1.6;
             src.connect(gn); gn.connect(an); an.connect(pn); pn.connect(AUD.master);
             n.speaking = { an: an, buf: new Uint8Array(an.fftSize), pn: pn }; dur = buf.duration;
             n.say.until = ST.t + dur + 0.6;
@@ -1794,7 +1794,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
         try {
           var vs = ss.getVoices().filter(function (v) { return /^en/i.test(v.lang); }), fem = n.g === 'f', pool = vs.filter(function (v) { return fem === /female|zira|samantha|susan|aria|jenny|hazel|karen|victoria|fiona|moira|tessa|allison|ava|serena|emma|salli|joanna|kimberly|google uk english female/i.test(v.name); });
           if (!pool.length) pool = vs;
-          var u = new SpeechSynthesisUtterance(text); if (pool.length) u.voice = pool[n.id % pool.length]; u.lang = 'en-US'; u.pitch = 0.8 + (n.id % 6) * 0.1; u.rate = 0.95 + (n.id % 4) * 0.05; u.volume = Math.max(0, Math.min(1, STORE.vol * Math.max(0.15, 1 - d / 38)));
+          var u = new SpeechSynthesisUtterance(text); if (pool.length) u.voice = pool[n.id % pool.length]; u.lang = 'en-US'; u.pitch = 0.8 + (n.id % 6) * 0.1; u.rate = 0.95 + (n.id % 4) * 0.05; u.volume = Math.max(0, Math.min(1, STORE.vol * Math.max(0.55, 1 - d / 60)));
           var dur = Math.max(1.6, text.length / 13 + 0.5), over = false, end = function () { if (over) return; over = true; finish(); };
           n.say = { text: text, until: ST.t + dur + 1.5 }; n.speaking = { an: null };
           u.onend = end; u.onerror = end; ss.speak(u); setTimeout(end, (dur + 5) * 1000);
@@ -1879,7 +1879,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     var sel = el('select', f + 'display:block;width:100%;margin:0 0 8px;padding:6px;border-radius:4px;border:0');
     [['Llama-3.2-1B-Instruct', 'Llama 3.2 1B (smarter)'], ['SmolLM2-360M-Instruct', 'SmolLM2 360M (lighter)']].forEach(function (o) { var op = el('option', ''); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); }); sel.value = STORE.model; sel.onchange = function () { STORE.model = sel.value; save(); }; panel.appendChild(sel);
     var vl = el('div', 'font-weight:400;margin:0 0 4px', 'Voice volume'); panel.appendChild(vl);
-    var vr = el('input', 'width:100%;margin:0 0 8px'); vr.type = 'range'; vr.min = 0; vr.max = 100; vr.value = Math.round(STORE.vol * 100); vr.oninput = function () { STORE.vol = vr.value / 100; save(); if (AUD.master) AUD.master.gain.value = STORE.vol; }; panel.appendChild(vr);
+    var vr = el('input', 'width:100%;margin:0 0 8px'); vr.type = 'range'; vr.min = 0; vr.max = 100; vr.value = Math.round(STORE.vol * 100); vr.oninput = function () { STORE.vol = vr.value / 100; save(); if (AUD.master) AUD.master.gain.value = Math.min(3, STORE.vol * 2.4); }; panel.appendChild(vr);
     var ct = btn('Criminals: ' + (STORE.crim === false ? 'off' : 'on'), '#8a3a2a', function () { STORE.crim = STORE.crim === false; save(); ct.textContent = 'Criminals: ' + (STORE.crim === false ? 'off' : 'on'); if (STORE.crim === false) NPCS.forEach(function (n) { if (n.crim && !n.away) despawn(n); }); });
     var bt = btn('Speech bubbles: ' + (STORE.bubbles ? 'on' : 'off'), '#555', function () { STORE.bubbles = !STORE.bubbles; save(); bt.textContent = 'Speech bubbles: ' + (STORE.bubbles ? 'on' : 'off'); });
     panel.appendChild(el('div', 'font-weight:400;opacity:.75;margin:0', 'Press T near someone to talk. A crowbar knocks people down, with no blood. The first load downloads the AI once and keeps it for next time.'));
@@ -1925,7 +1925,7 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     var t = UI.input.value.trim(); if (!t || !chatNpc) return; UI.input.value = ''; logLine('You', t, true); var n = chatNpc;
     n.thinking = true; var tk = el('div', 'margin:2px 0;opacity:.6;font-weight:400', n.name + ' is thinking…'); UI.log.appendChild(tk); UI.log.scrollTop = UI.log.scrollHeight;
     var gone = function () { if (tk.parentNode) tk.parentNode.removeChild(tk); n.thinking = false; };
-    askSay(n, t, null, 20, { start: gone, full: function (r) { gone(); logLine(n.name, r, false); } });
+    try { askSay(n, t, null, 20, { start: gone, full: function (r) { gone(); logLine(n.name, r, false); } }).catch(function (e) { gone(); logLine(n.name, pick(FALLBACK.other), false); console.error('npc chat', e); }); } catch (e) { gone(); console.error('npc chat', e); }
   }
   function closeChat() {
     if (!chatOpen) return; chatOpen = false; var n = chatNpc; chatNpc = null; UI.chat.style.display = 'none'; UI.input.blur();
