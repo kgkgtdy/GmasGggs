@@ -736,13 +736,14 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     var n = draws.get(fbo) || 0; draws.set(fbo, n + 1);
     if (fbo === sceneFbo && n === 0) sceneFunc = gl.getParameter(gl.DEPTH_FUNC);
   }
+  var seenIdx = {}, crowbarT = 0;
   ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced'].forEach(function (k) {
-    P[k] = function () { count(); return O[k].apply(this, arguments); };
+    P[k] = function () { count(); if (k.charAt(4) === 'E') seenIdx[arguments[1]] = 1; return O[k].apply(this, arguments); };
   });
   P.bindFramebuffer = function (target, f) {
     gl = this;
     if (target !== this.READ_FRAMEBUFFER) {
-      if (f !== fbo && fbo === sceneFbo && !drawnThisFrame && (draws.get(fbo) || 0) > 3) { drawnThisFrame = true; drawPeers(); }
+      if (f !== fbo && fbo === sceneFbo && !drawnThisFrame && (draws.get(fbo) || 0) > 3) { drawnThisFrame = true; drawPeers(); var nh = window.__ggNpc; if (nh) { try { nh.draw(window.__ggApi); } catch (err) { window.__npcErr = String(err && err.stack || err); } } }
       fbo = f;
     }
     return O.bindFramebuffer.call(this, target, f);
@@ -1133,12 +1134,837 @@ c*=1.-rr*.52;c+=(hash(gl_FragCoord.xy+frame*7.13)-.5)*.055*grain*(1.-lum(c)*.6);
     var best = 0, f;
     draws.forEach(function (n, key) { if (n > best) { best = n; f = key; } });
     if (best) sceneFbo = f;
+    if (seenIdx[1245] && seenIdx[270]) crowbarT = now; seenIdx = {};
     draws.clear(); drawnThisFrame = false; gotVP = false;
   }
   addEventListener('DOMContentLoaded', function () { build(); requestAnimationFrame(frame); });
+  window.__ggApi = { get gl() { return gl; }, vp: vp, get cam() { return cam; }, get haveVP() { return haveVP; }, O: O, get sceneFunc() { return sceneFunc; }, map: function () { return map; }, crowbarOut: function () { return performance.now() - crowbarT < 500; } };
   window.__mp = { onMsg: onMsg, sent: function () { return seq; }, state: state, info: function () { return { haveVP: haveVP, fwd: [vp[3], vp[7], vp[11]], cam: cam, map: map, peers: peers.size, links: links, scene: sceneFbo === undefined ? 'none' : sceneFbo === null ? 'screen' : 'fbo', func: sceneFunc }; } };
 })();
 </script>
+<!-- CITIZENS START -->
+<script>
+(function () {
+  'use strict';
+  var API = null;
+  var LLM_LIB = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
+  var TTS_LIB = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm';
+  var P = 60, LOT = 20;
+  var C = function (i) { return (i - 1.5) * P; };
+  var FONT = '"Trebuchet MS","Lucida Grande",Verdana,sans-serif';
+  var PLACES = ['Molmart', 'Pizza Mol', 'the 24/7 Arcade', 'Auto Parts', 'the barber on Mol Ave', 'the Phone Shop', 'First Mol Bank', 'Mol Park', 'Pine Street'];
+  var TOPICS = ['how busy Mol Ave is today', 'the new pizza at Pizza Mol', 'the high score at the 24/7 Arcade', 'rent prices around here', 'the weather lately', 'a rumor about somebody swinging a crowbar around town', 'what to do this weekend', 'the traffic on Pine Street', 'how slow the line at Molmart was', 'their phone screen cracking', 'a dog they saw in Mol Park', 'how late the buses run', 'their favorite song right now', 'the strange noise coming from Auto Parts', 'a good place to get coffee'];
+  var STORE = { mode: 'ask', model: 'Llama-3.2-1B-Instruct', vol: 0.9, bubbles: true };
+  try { var sv = JSON.parse(localStorage.getItem('molcity_ai') || '{}'); for (var k in sv) STORE[k] = sv[k]; } catch (e) {}
+  function save() { try { localStorage.setItem('molcity_ai', JSON.stringify(STORE)); } catch (e) {} }
+
+  var ROSTER = [
+    ['Marcus', 'm', 'Male_Adult_06', 'bus driver on his day off', 'dry humor, friendly, tired from early shifts', 'am_adam'],
+    ['Elena', 'f', 'Female_Adult_01', 'nurse at the clinic', 'warm, calm, a little sarcastic', 'af_heart'],
+    ['Dennis', 'm', 'Construction_Male_01', 'construction foreman', 'loud, jokey, hates paperwork', 'am_michael'],
+    ['Priya', 'f', 'Business_Female_02', 'accountant at First Mol Bank', 'precise, polite, secretly funny', 'af_nicole'],
+    ['Tyrell', 'm', 'Male_Adult_08', 'barista and part-time rapper', 'chill, upbeat, loves music', 'am_liam'],
+    ['Rosa', 'f', 'Female_Adult_05', 'owner of a tiny flower stand', 'chatty, kind, loves gossip', 'af_bella'],
+    ['Walt', 'm', 'Male_Adult_12', 'retired mailman', 'grumpy but sweet, knows everyone', 'bm_george'],
+    ['Imani', 'f', 'Female_Adult_11', 'college student studying design', 'curious, energetic, always late', 'af_sky'],
+    ['Officer Reyes', 'm', 'Police_Male_04', 'police officer on patrol', 'calm, professional, dislikes trouble', 'am_onyx'],
+    ['Gavin', 'm', 'Military_Male_02', 'army veteran working security', 'blunt, loyal, short sentences', 'am_eric'],
+    ['Nadia', 'f', 'Female_Adult_01', 'pizza delivery driver', 'fast talker, always hungry', 'af_sarah'],
+    ['Hector', 'm', 'Business_Male_02', 'real estate agent', 'smooth talker, overly optimistic', 'bm_lewis'],
+    ['Joan', 'f', 'Female_Adult_05', 'high school teacher', 'patient, dry wit, loves books', 'bf_emma'],
+    ['Leo', 'm', 'Male_Adult_06', 'arcade regular and gamer', 'excitable, competitive', 'am_puck'],
+    ['Mina', 'f', 'Female_Adult_11', 'barber at the shop on Mol Ave', 'sharp, funny, remembers every haircut', 'af_alloy'],
+    ['Victor', 'm', 'Male_Adult_08', 'mechanic at Auto Parts', 'gruff, honest, smells like oil', 'am_fenrir'],
+    ['Carla', 'f', 'Business_Female_02', 'manager at Molmart', 'busy, stressed, still polite', 'af_jessica'],
+    ['Sam', 'm', 'Male_Adult_12', 'dog walker', 'gentle, rambles about dogs', 'am_echo'],
+    ['Bea', 'f', 'Female_Adult_01', 'street musician', 'dreamy, speaks in odd metaphors', 'af_aoede'],
+    ['Omar', 'm', 'Construction_Male_01', 'electrician', 'practical, helpful, a bit of a nerd', 'am_santa'],
+    ['Lucy', 'f', 'Female_Adult_05', 'phone shop clerk', 'bubbly, tech obsessed', 'af_nova'],
+    ['Frank', 'm', 'Male_Adult_06', 'taxi driver', 'tells long stories, knows every shortcut', 'bm_daniel'],
+    ['Tasha', 'f', 'Female_Adult_11', 'personal trainer', 'motivational, intense', 'af_kore'],
+    ['Ibrahim', 'm', 'Business_Male_02', 'bank teller', 'quiet, thoughtful, dry', 'bm_fable'],
+    ['Gina', 'f', 'Business_Female_02', 'lawyer on a lunch break', 'quick, skeptical', 'af_river'],
+    ['Pete', 'm', 'Male_Adult_08', 'pizza cook at Pizza Mol', 'cheerful, flour on his shirt', 'am_adam'],
+    ['Maya', 'f', 'Female_Adult_01', 'park ranger', 'outdoorsy, kind', 'bf_lily'],
+    ['Cole', 'm', 'Military_Male_02', 'gym owner', 'confident, a little cocky', 'am_michael'],
+    ['Wendy', 'f', 'Female_Adult_05', 'librarian', 'soft spoken, loves quiet', 'bf_alice'],
+    ['Jonah', 'm', 'Male_Adult_12', 'night shift janitor', 'philosophical, slow, funny', 'am_onyx']
+  ];
+  var CRIMS = [['Razor', 'Military_Male_02', 'am_onyx'], ['Slick', 'Male_Adult_12', 'am_fenrir'], ['Knuckles', 'Construction_Male_01', 'bm_george'], ['Dutch', 'Male_Adult_08', 'am_eric'], ['Moose', 'Male_Adult_06', 'am_michael'], ['Vinny', 'Business_Male_02', 'bm_lewis']];
+  var CRIMP = {
+    spot: '[You spot the stranger across the street. Shout something menacing so they know you are coming for them.]',
+    taunt: '[You are chasing the stranger. Taunt them in one short sentence.]',
+    attack: '[You just swung at the stranger. Yell one short line.]',
+    hit: '[The stranger just hit you with a crowbar. React angrily in one short line.]',
+    down: '[The stranger knocked you down hard with a crowbar. Groan and curse mildly in one short line.]',
+    win: '[The stranger collapsed. Gloat in one short line.]',
+    flee: '[You are running away from the stranger and their crowbar. Yell one short line.]'
+  };
+  var CRIMLINES = {
+    spot: ['Hey you! Yeah, you! Don\'t move!', 'You\'re on my block now, pal!', 'Nice day to get robbed, huh?', 'Hand it over, right now!', 'There he is! Get him!'],
+    taunt: ['You can\'t outrun me!', 'Come on, make it easy!', 'I just want your wallet!', 'You\'re not getting away!', 'Quit running, pal!'],
+    attack: ['Take this!', 'Gotcha!', 'Stay put!', 'Not so tough now!', 'Hold still!'],
+    hit: ['Ow! You\'re dead, pal!', 'You little punk!', 'That\'s it, now you\'ve done it!', 'Is that all you\'ve got?!'],
+    down: ['Ugh... that crowbar...', 'Okay, okay! You win!', 'Man, that hurt...', 'Not worth it... I\'m out.'],
+    win: ['That\'s what you get!', 'Told you. Easy.', 'Pathetic.'],
+    flee: ['I\'m out of here!', 'Crazy kid with a crowbar!', 'Forget this, I\'m gone!', 'Not worth the trouble!']
+  };
+  var LOOPS = [[1, 1, 3, 3], [2, 1, 2, 2], [1, 2, 2, 1], [2, 2, 2, 2], [1, 0, 1, 1], [0, 1, 1, 1], [3, 1, 1, 1], [0, 0, 1, 0], [2, 0, 1, 1]];
+  var cx = C(1), cz = C(1);
+  var SPOTS = [
+    [cx - 3.4, cz - 12.6, 75, 0, 1], [cx - 2.1, cz - 12.2, 255, 1, 0],
+    [cx + 3.2, cz - 11.2, 200, 2, 3], [cx + 2.9, cz - 12.5, 15, 3, 2],
+    [C(2) - LOT - 1.6, C(1) - 8, 90, 4, 5], [C(2) - LOT - .4, C(1) - 7.6, 250, 5, 4]
+  ];
+  var TALKERS = [['Male_Adult_08', 'm', 'Jerome', 'tailor', 'am_liam'], ['Female_Adult_05', 'f', 'Dolores', 'baker', 'af_heart'], ['Business_Male_02', 'm', 'Arthur', 'insurance salesman', 'bm_lewis'], ['Female_Adult_01', 'f', 'Vera', 'florist', 'af_bella'], ['Police_Male_04', 'm', 'Sergeant Cole', 'police sergeant', 'am_onyx'], ['Male_Adult_06', 'm', 'Ray', 'taxi driver', 'am_adam']];
+
+  function rng(seed) { var s = seed >>> 0 || 1; return function () { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+  var RND = rng(20260101);
+  function pick(a, r) { return a[Math.floor((r || Math.random)() * a.length)]; }
+  function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+
+  function loopPath(x0, z0, x1, z1, r, cw) {
+    var pts = [], corners = [[x0 + r, z1 - r, Math.PI], [x1 - r, z1 - r, Math.PI / 2], [x1 - r, z0 + r, 0], [x0 + r, z0 + r, -Math.PI / 2]];
+    corners.forEach(function (c) { for (var k = 0; k < 13; k++) { var a = c[2] - k / 12 * Math.PI / 2; pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); } });
+    if (!cw) pts.reverse();
+    pts.push(pts[0]);
+    var s = [0], i; for (i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return { p: pts, s: s, L: s[s.length - 1] };
+  }
+  function at(path, u) {
+    u = ((u % path.L) + path.L) % path.L;
+    var lo = 0, hi = path.s.length - 1;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (path.s[m] <= u) lo = m; else hi = m; }
+    var f = (u - path.s[lo]) / ((path.s[hi] - path.s[lo]) || 1), a = path.p[lo], b = path.p[hi];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[0] - a[0], b[1] - a[1])];
+  }
+
+  var M4 = {
+    mul: function (a, b) { var o = new Float32Array(16); for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) { var s = 0; for (var k = 0; k < 4; k++) s += a[r * 4 + k] * b[k * 4 + c]; o[r * 4 + c] = s; } return o; },
+    inv: function (m) {
+      var a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], i = m[10];
+      var det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g), id = 1 / det;
+      var r = [(e * i - f * h) * id, (c * h - b * i) * id, (b * f - c * e) * id, (f * g - d * i) * id, (a * i - c * g) * id, (c * d - a * f) * id, (d * h - e * g) * id, (b * g - a * h) * id, (a * e - b * d) * id];
+      var o = new Float32Array(16), tx = m[3], ty = m[7], tz = m[11];
+      o[0] = r[0]; o[1] = r[1]; o[2] = r[2]; o[4] = r[3]; o[5] = r[4]; o[6] = r[5]; o[8] = r[6]; o[9] = r[7]; o[10] = r[8];
+      o[3] = -(r[0] * tx + r[1] * ty + r[2] * tz); o[7] = -(r[3] * tx + r[4] * ty + r[5] * tz); o[11] = -(r[6] * tx + r[7] * ty + r[8] * tz); o[15] = 1;
+      return o;
+    }
+  };
+
+  var DATA = null, PEOPLE = {}, NPCS = [], ready = false, loadErr = '';
+  function loadData() {
+    var base = document.baseURI;
+    return fetch(new URL('npc/npc.json', base)).then(function (r) { return r.json(); }).then(function (j) {
+      DATA = j;
+      return fetch(new URL('npc/npc.bin', base)).then(function (r) { return r.arrayBuffer(); });
+    }).then(function (buf) {
+      DATA.buf = buf;
+      var jobs = [];
+      Object.keys(DATA.people).forEach(function (n) {
+        var p = DATA.people[n], nv = p.nv;
+        var o = { name: n, nv: nv, ni: p.ni, vtx: new Float32Array(buf, p.vtx, nv * 16), mor: new Float32Array(buf, p.mor, nv * 12), idx: new Uint16Array(buf, p.idx, p.ni), rest: p.rest, skin: {}, inv: [] };
+        for (var b = 0; b < 22; b++) o.inv.push(M4.inv(new Float32Array(p.rest.slice(b * 16, b * 16 + 16))));
+        PEOPLE[n] = o;
+        jobs.push(new Promise(function (ok) {
+          var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { o.img = im; ok(); }; im.onerror = function () { ok(); };
+          im.src = new URL('npc/' + p.tex, base).href;
+        }));
+      });
+      return Promise.all(jobs);
+    });
+  }
+  function skinFor(person, key) {
+    if (person.skin[key]) return person.skin[key];
+    var a = DATA.anims[key], A = new Float32Array(DATA.buf, a.off, a.n * 22 * 16), out = new Float32Array(a.n * 22 * 16), S, f, b, r, c;
+    for (f = 0; f < a.n; f++) for (b = 0; b < 22; b++) {
+      S = M4.mul(A.subarray((f * 22 + b) * 16, (f * 22 + b) * 16 + 16), person.inv[b]);
+      for (c = 0; c < 4; c++) for (r = 0; r < 4; r++) out[(f * 22 + b) * 16 + c * 4 + r] = S[r * 4 + c];
+    }
+    var pos = new Float32Array(a.n * 22 * 3);
+    for (f = 0; f < a.n; f++) for (b = 0; b < 22; b++) { pos[(f * 22 + b) * 3] = A[(f * 22 + b) * 16 + 3]; pos[(f * 22 + b) * 3 + 1] = A[(f * 22 + b) * 16 + 7]; pos[(f * 22 + b) * 3 + 2] = A[(f * 22 + b) * 16 + 11]; }
+    return (person.skin[key] = { n: a.n, rate: a.rate, speed: a.speed, lift: a.lift, m: out, pos: pos });
+  }
+
+  var gl = null, R = null;
+  var VS = '#version 300 es\nprecision highp float;layout(location=0)in vec3 a;layout(location=1)in vec3 n;layout(location=2)in vec2 uv;layout(location=3)in vec4 bi;layout(location=4)in vec4 bw;layout(location=5)in vec3 m0;layout(location=6)in vec3 m1;layout(location=7)in vec3 m2;layout(location=8)in vec3 m3;uniform mat4 vp;uniform mat4 bones[22];uniform mat4 model;uniform vec4 mw;out vec2 v;out float l;void main(){vec3 p=a+m0*mw.x+m1*mw.y+m2*mw.z+m3*mw.w;mat4 m=bones[int(bi.x)]*bw.x+bones[int(bi.y)]*bw.y+bones[int(bi.z)]*bw.z+bones[int(bi.w)]*bw.w;vec4 q=model*(m*vec4(p,1.));vec3 nn=normalize(mat3(model)*(mat3(m)*n));l=0.55+0.5*max(dot(nn,normalize(vec3(.35,.85,.3))),0.)+0.12*nn.y;v=uv;gl_Position=vp*q;}';
+  var FS = '#version 300 es\nprecision mediump float;in vec2 v;in float l;uniform sampler2D tx;uniform vec3 tint;out vec4 o;void main(){vec4 c=texture(tx,v);if(c.a<0.5)discard;o=vec4(c.rgb*tint*l,1.);}';
+  var VS2 = '#version 300 es\nprecision highp float;layout(location=0)in vec2 a;uniform mat4 vp;uniform vec4 t;out vec2 v;void main(){v=a;vec3 w=vec3(t.x+a.x*t.w,t.y,t.z+a.y*t.w);gl_Position=vp*vec4(w,1.);}';
+  var FS2 = '#version 300 es\nprecision mediump float;in vec2 v;uniform float k;out vec4 o;void main(){float d=length(v);o=vec4(0.,0.,0.,k*smoothstep(1.,.2,d));}';
+  function sh(g, t, s) { var x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x; }
+  function prog(g, v, f) { var p = g.createProgram(); g.attachShader(p, sh(g, g.VERTEX_SHADER, v)); g.attachShader(p, sh(g, g.FRAGMENT_SHADER, f)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); return p; }
+  function setupGL(g) {
+    var O = API.O, u = function (p, n) { return O.getUniformLocation.call(g, p, n); };
+    var old = { v: g.getParameter(g.VERTEX_ARRAY_BINDING), b: g.getParameter(g.ARRAY_BUFFER_BINDING) };
+    R = { p: prog(g, VS, FS), q: prog(g, VS2, FS2), people: {} };
+    R.vp = u(R.p, 'vp'); R.bones = u(R.p, 'bones[0]'); R.model = u(R.p, 'model'); R.mw = u(R.p, 'mw'); R.tx = u(R.p, 'tx'); R.tint = u(R.p, 'tint');
+    R.qvp = u(R.q, 'vp'); R.qt = u(R.q, 't'); R.qk = u(R.q, 'k');
+    Object.keys(PEOPLE).forEach(function (n) {
+      var p = PEOPLE[n], vao = g.createVertexArray(), vb = g.createBuffer(), ib = g.createBuffer(), mb = g.createBuffer();
+      g.bindVertexArray(vao);
+      g.bindBuffer(g.ARRAY_BUFFER, vb); g.bufferData(g.ARRAY_BUFFER, p.vtx, g.STATIC_DRAW);
+      [[0, 3, 0], [1, 3, 12], [2, 2, 24], [3, 4, 32], [4, 4, 48]].forEach(function (f) { g.enableVertexAttribArray(f[0]); g.vertexAttribPointer(f[0], f[1], g.FLOAT, false, 64, f[2]); });
+      g.bindBuffer(g.ARRAY_BUFFER, mb); g.bufferData(g.ARRAY_BUFFER, p.mor, g.STATIC_DRAW);
+      for (var k = 0; k < 4; k++) { g.enableVertexAttribArray(5 + k); g.vertexAttribPointer(5 + k, 3, g.FLOAT, false, 48, k * 12); }
+      g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ib); g.bufferData(g.ELEMENT_ARRAY_BUFFER, p.idx, g.STATIC_DRAW);
+      R.people[n] = { vao: vao, tex: null };
+    });
+    R.qvao = g.createVertexArray(); g.bindVertexArray(R.qvao);
+    var qb = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, qb); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), g.STATIC_DRAW);
+    g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 8, 0);
+    g.bindVertexArray(old.v); g.bindBuffer(g.ARRAY_BUFFER, old.b);
+  }
+  function texFor(g, name) {
+    var r = R.people[name]; if (r.tex || !PEOPLE[name].img) return r.tex;
+    var pbo = g.getParameter(g.PIXEL_UNPACK_BUFFER_BINDING), flip = g.getParameter(g.UNPACK_FLIP_Y_WEBGL), pre = g.getParameter(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL), ab = g.getParameter(g.ACTIVE_TEXTURE);
+    g.activeTexture(g.TEXTURE0); var prev = g.getParameter(g.TEXTURE_BINDING_2D);
+    var t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.bindBuffer(g.PIXEL_UNPACK_BUFFER, null);
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, PEOPLE[name].img); g.generateMipmap(g.TEXTURE_2D);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, flip); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); g.bindBuffer(g.PIXEL_UNPACK_BUFFER, pbo);
+    g.bindTexture(g.TEXTURE_2D, prev); g.activeTexture(ab);
+    return (r.tex = t);
+  }
+
+  var ST = { cam: [0, 0, 0], fwd: [0, 0, 1], t: 0, dt: 0, near: null, hint: '' };
+  var bones = new Float32Array(22 * 16), tmpA = new Float32Array(16), tmpB = new Float32Array(16);
+  function rotAbout(out, axis, ang, px, py, pz) {
+    var c = Math.cos(ang), s = Math.sin(ang), m;
+    if (axis === 1) m = [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1];
+    else m = [1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1];
+    var tx = px - (m[0] * px + m[1] * py + m[2] * pz), ty = py - (m[4] * px + m[5] * py + m[6] * pz), tz = pz - (m[8] * px + m[9] * py + m[10] * pz);
+    m[3] = tx; m[7] = ty; m[11] = tz;
+    for (var i = 0; i < 16; i++) out[i] = m[i];
+    return out;
+  }
+  function poseNpc(n, person) {
+    var key = n.anim, sk = skinFor(person, key), f = n.time % sk.n, f0 = Math.floor(f), f1 = (f0 + 1) % sk.n, w = f - f0, i, o0 = f0 * 352, o1 = f1 * 352;
+    for (i = 0; i < 352; i++) bones[i] = sk.m[o0 + i] * (1 - w) + sk.m[o1 + i] * w;
+    if (Math.abs(n.headYaw) > 0.002 || Math.abs(n.headPitch) > 0.002) {
+      var jx = (sk.pos[(f0 * 22 + 4) * 3] * (1 - w) + sk.pos[(f1 * 22 + 4) * 3] * w), jy = (sk.pos[(f0 * 22 + 4) * 3 + 1] * (1 - w) + sk.pos[(f1 * 22 + 4) * 3 + 1] * w), jz = (sk.pos[(f0 * 22 + 4) * 3 + 2] * (1 - w) + sk.pos[(f1 * 22 + 4) * 3 + 2] * w);
+      var ry = rotAbout(tmpA, 1, n.headYaw, jx, jy, jz), rx = rotAbout(tmpB, 0, n.headPitch, jx, jy, jz), cm = new Float32Array(16);
+      var full = M4.mul(ry, rx);
+      for (var b = 4; b <= 5; b++) {
+        var cur = new Float32Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) cur[r * 4 + c] = bones[b * 16 + c * 4 + r];
+        var res = M4.mul(full, cur);
+        for (c = 0; c < 4; c++) for (r = 0; r < 4; r++) bones[b * 16 + c * 4 + r] = res[r * 4 + c];
+      }
+    }
+  }
+  var MODELT = new Float32Array(16);
+  function colMajorModel(n) {
+    var c = Math.cos(n.yaw), s = Math.sin(n.yaw), cp = Math.cos(n.fall), sp = Math.sin(n.fall);
+    var m = MODELT;
+    m[0] = c; m[1] = 0; m[2] = -s; m[3] = 0;
+    m[4] = s * sp; m[5] = cp; m[6] = c * sp; m[7] = 0;
+    m[8] = s * cp; m[9] = -sp; m[10] = c * cp; m[11] = 0;
+    m[12] = n.x; m[13] = n.y + n.lie; m[14] = n.z; m[15] = 1;
+    return m;
+  }
+  function project(x, y, z) {
+    var vp = API.vp, w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (w < 0.15) return null;
+    var cvs = API.gl && API.gl.canvas, r = cvs && cvs.getBoundingClientRect(); if (!r) return null;
+    return [r.left + ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w + 1) / 2 * r.width, r.top + (1 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w) / 2 * r.height, w];
+  }
+
+  function draw(api) {
+    API = api; if (!ready) return;
+    var g = api.gl; if (!g || !api.haveVP) return;
+    if (!active()) return;
+    var now = performance.now(); ST.dt = Math.min(0.1, Math.max(0, (now - (ST.last || now)) / 1000)); ST.last = now; ST.t += ST.dt;
+    var vp = api.vp, cam = api.cam;
+    ST.cam = [cam[0], cam[1], cam[2]];
+    var fl = Math.hypot(vp[3], vp[7], vp[11]) || 1; ST.fwd = [vp[3] / fl, vp[7] / fl, vp[11] / fl];
+    if (!R) { try { gl = g; setupGL(g); } catch (e) { loadErr = String(e); ready = false; console.error('NPC GL', e); return; } }
+    simulate(ST.dt);
+    var old = { p: g.getParameter(g.CURRENT_PROGRAM), v: g.getParameter(g.VERTEX_ARRAY_BINDING), b: g.getParameter(g.ARRAY_BUFFER_BINDING), at: g.getParameter(g.ACTIVE_TEXTURE), df: g.getParameter(g.DEPTH_FUNC), dm: g.getParameter(g.DEPTH_WRITEMASK), cm: g.getParameter(g.COLOR_WRITEMASK) };
+    g.activeTexture(g.TEXTURE0); old.tx = g.getParameter(g.TEXTURE_BINDING_2D); old.sm = g.getParameter(g.SAMPLER_BINDING); g.bindSampler(0, null);
+    var caps = [g.DEPTH_TEST, g.CULL_FACE, g.BLEND, g.STENCIL_TEST, g.SCISSOR_TEST, g.POLYGON_OFFSET_FILL].map(function (c) { return [c, g.isEnabled(c)]; });
+    var O = api.O, list = [], i;
+    for (i = 0; i < NPCS.length; i++) { var n = NPCS[i]; if (n.hidden) continue; var dx = n.x - cam[0], dz = n.z - cam[2], d = Math.hypot(dx, dz); n.dist = d; if (d > 110) continue; var pr = project(n.x, n.y + 1, n.z); if (!pr && d > 4) continue; list.push(n); }
+    caps.forEach(function (c) { g.disable(c[0]); }); g.enable(g.DEPTH_TEST); g.depthFunc(api.sceneFunc || g.LEQUAL); g.depthMask(false); O.colorMask.call(g, true, true, true, true);
+    g.enable(g.BLEND); g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA);
+    O.useProgram.call(g, R.q); g.bindVertexArray(R.qvao); g.uniformMatrix4fv(R.qvp, false, vp);
+    list.forEach(function (n) { var k = n.fall > 0.3 ? 0.35 : 0.45; g.uniform4f(R.qt, n.x, n.y + 0.03, n.z, n.fall > 0.3 ? 0.9 : 0.5); g.uniform1f(R.qk, k); g.drawArrays(g.TRIANGLES, 0, 6); });
+    g.disable(g.BLEND); g.depthMask(true);
+    O.useProgram.call(g, R.p); g.uniformMatrix4fv(R.vp, false, vp); g.uniform1i(R.tx, 0);
+    list.forEach(function (n) {
+      var person = PEOPLE[n.model]; if (!person) return;
+      var r = R.people[n.model], t = texFor(g, n.model); if (!t) return;
+      poseNpc(n, person);
+      g.bindVertexArray(r.vao); g.bindTexture(g.TEXTURE_2D, t);
+      g.uniformMatrix4fv(R.bones, false, bones); g.uniformMatrix4fv(R.model, false, colMajorModel(n));
+      g.uniform4f(R.mw, n.mAA, n.mOH, n.mBlink, n.mSmile); g.uniform3f(R.tint, n.tint[0], n.tint[1], n.tint[2]);
+      O.drawElements.call(g, g.TRIANGLES, person.ni, g.UNSIGNED_SHORT, 0);
+    });
+    g.bindTexture(g.TEXTURE_2D, old.tx); g.bindSampler(0, old.sm); g.activeTexture(old.at);
+    caps.forEach(function (c) { if (c[1]) g.enable(c[0]); else g.disable(c[0]); });
+    g.depthFunc(old.df); g.depthMask(old.dm); O.colorMask.call(g, old.cm[0], old.cm[1], old.cm[2], old.cm[3]);
+    O.useProgram.call(g, old.p); g.bindVertexArray(old.v); g.bindBuffer(g.ARRAY_BUFFER, old.b);
+    overlay(list);
+  }
+
+  var LOOPCACHE = {};
+  function loopFor(i, j, half, cw) { var k = i + ',' + j + ',' + half.toFixed(2) + cw; return LOOPCACHE[k] || (LOOPCACHE[k] = loopPath(C(i) - half, C(j) - half, C(i) + half, C(j) + half, 1, cw)); }
+
+  function makeNpc(def, id) {
+    var rn = rng(1000 + id * 77);
+    var n = {
+      id: id, name: def.name, g: def.g, model: def.model, job: def.job, trait: def.trait, voice: def.voice, age: 22 + Math.floor(rn() * 40),
+      x: 0, y: .15, z: 0, yaw: 0, fall: 0, lie: 0, anim: def.g === 'f' ? 'f' : 'm', walkKey: def.g === 'f' ? 'f' : (rn() < .25 ? 'mc' : 'm'), time: rn() * 20, spd: 0.92 + rn() * 0.16,
+      state: 'walk', stateT: 0, headYaw: 0, headPitch: 0, mAA: 0, mOH: 0, mBlink: 0, mSmile: .15 + rn() * .2, blinkT: 1 + rn() * 4,
+      tint: [0.97 + rn() * .06, 0.97 + rn() * .06, 0.97 + rn() * .06], crim: false, away: false, hp: 100, mood: 'neutral', mem: [], busy: false, cool: 10 + rn() * 40, talkAnim: rn() < .5,
+      path: null, u: 0, dir: 1, speaking: null, lookAt: null, hitT: 0, say: null, spot: null, partner: null, mouth: 0
+    };
+    return n;
+  }
+  function build() {
+    NPCS.length = 0; var id = 0, wi = 0, men = 0, wom = 0;
+    var walkers = ROSTER.slice();
+    LOOPS.forEach(function (L, li) {
+      for (var q = 0; q < L[2] + L[3] && wi < walkers.length; q++) {
+        var r = walkers[wi++], isW = r[1] === 'f';
+        var n = makeNpc({ name: r[0], g: r[1], model: r[2], job: r[3], trait: r[4], voice: r[5] }, id++);
+        var half = (isW ? 21.26 : 22.96) + (q % 2 ? 0.7 : -0.5), cw = !isW ? true : false;
+        n.loopI = L[0]; n.loopJ = L[1]; n.half = half; n.cw = cw; n.path = loopFor(L[0], L[1], half, cw); n.u = (q / (L[2] + L[3]) + RND() * .5) * n.path.L;
+        NPCS.push(n);
+      }
+    });
+    SPOTS.forEach(function (s, k) {
+      var t = TALKERS[k], n = makeNpc({ name: t[2], g: t[1], model: t[0], job: t[3], trait: pick(['easygoing and curious', 'talkative and warm', 'dry and observant', 'cheerful and a bit nosy'], RND), voice: t[4] }, id++);
+      n.state = 'stand'; n.anim = t[1] === 'f' ? 'fi' : 'mi'; n.x = n.hx = s[0]; n.z = n.hz = s[1]; n.yaw = s[2] * Math.PI / 180; n.y = Math.abs(s[0] - cx) < LOT ? .17 : .15; n.spot = k; n.homeYaw = n.yaw;
+      NPCS.push(n);
+    });
+    CRIMS.forEach(function (c) {
+      var n = makeNpc({ name: c[0], g: 'm', model: c[1], job: 'street thug', trait: 'aggressive, cocky, threatening, blunt', voice: c[2] }, id++);
+      n.crim = true; n.away = true; n.hidden = true; n.state = 'away'; n.tint = [0.52, 0.52, 0.58]; n.age = 24 + Math.floor(RND() * 16); n.mood = 'angry';
+      NPCS.push(n);
+    });
+    SPOTS.forEach(function (s, k) { NPCS.filter(function (n) { return n.spot === k; })[0].partner = NPCS.filter(function (n) { return n.spot === s[4]; })[0]; });
+    NPCS.forEach(function (n) { if (n.path) place(n); });
+  }
+  function place(n) { var q = at(n.path, n.u); n.x = q[0]; n.z = q[1]; n.yaw = q[2]; }
+
+  function setAnim(n, key) { if (n.anim !== key) { n.anim = key; n.time = 0; } }
+  function playerDist(n) { return Math.hypot(n.x - ST.cam[0], n.z - ST.cam[2]); }
+  function faceTo(n, x, z, rate, dt) {
+    var want = Math.atan2(x - n.x, z - n.z), d = wrapPi(want - n.yaw), step = rate * dt;
+    n.yaw = wrapPi(n.yaw + Math.max(-step, Math.min(step, d)));
+    return Math.abs(d);
+  }
+  function simulate(dt) {
+    var cam = ST.cam, i, n;
+    for (i = 0; i < NPCS.length; i++) {
+      n = NPCS[i]; if (n.away) continue; n.stateT += dt; n.cool -= dt;
+      var sk = skinFor(PEOPLE[n.model] || PEOPLE[Object.keys(PEOPLE)[0]], n.anim), rate = sk.rate * (n.state === 'walk' || n.state === 'flee' ? n.spd : 1);
+      n.time += dt * rate;
+      var dPl = Math.hypot(n.x - cam[0], n.z - cam[2]);
+      if (n.crim && n.state !== 'hit') { simCrim(n, dt, dPl, cam); }
+      else if (n.state === 'walk' || n.state === 'flee') {
+        setAnim(n, n.state === 'flee' ? 'mf' : (n.g === 'f' ? 'f' : n.walkKey || 'm'));
+        var sp = skinFor(PEOPLE[n.model], n.anim).speed * n.spd; if (n.state === 'flee') sp *= 1.25;
+        var blocked = dPl < 1.4 && inFront(n, cam) && n.state === 'walk';
+        if (blocked) { n.state = 'wait'; n.stateT = 0; n.animBack = n.anim; }
+        else if (n.path) { n.u += sp * dt; place(n); if (n.state === 'flee' && n.stateT > 7) { n.state = 'walk'; n.stateT = 0; n.mood = 'wary'; } }
+        else {
+          var tx_, tz_;
+          if (n.state === 'flee' && n.stateT < 3.5) { tx_ = n.x + (n.x - cam[0]) * 5; tz_ = n.z + (n.z - cam[2]) * 5; } else { tx_ = n.hx; tz_ = n.hz; }
+          var ddx = tx_ - n.x, ddz = tz_ - n.z, dl = Math.hypot(ddx, ddz) || 1;
+          if (n.state !== 'flee' || n.stateT >= 3.5) { if (dl < 0.3) { n.state = 'stand'; n.stateT = 0; n.mood = 'wary'; n.x = n.hx; n.z = n.hz; n.yaw = n.homeYaw; } else { setAnim(n, n.g === 'f' ? 'f' : 'm'); sp = skinFor(PEOPLE[n.model], n.anim).speed * n.spd; } }
+          faceTo(n, tx_, tz_, 8, dt); n.x += ddx / dl * sp * dt; n.z += ddz / dl * sp * dt;
+        }
+        if (dPl < 1.0) { var ax = n.x - cam[0], az = n.z - cam[2], al = Math.hypot(ax, az) || 1; n.x += ax / al * (1.0 - dPl) * .6; n.z += az / al * (1.0 - dPl) * .6; }
+      } else if (n.state === 'wait') {
+        setAnim(n, n.g === 'f' ? 'fi' : 'mi'); faceTo(n, cam[0], cam[2], 4, dt);
+        if (n.stateT > 0.6 && !n.greeted && n.cool < 0 && !n.busy) { n.greeted = true; ambientGreet(n); }
+        if (dPl > 2.2 || n.stateT > 5) { n.state = 'walk'; n.stateT = 0; n.greeted = false; n.cool = 25; if (n.path) { var q = at(n.path, n.u); n.u += 0; } }
+      } else if (n.state === 'stand' || n.state === 'chat') {
+        setAnim(n, n.g === 'f' ? 'fi' : 'mi');
+        var tgt = n.lookAt; if (tgt) faceTo(n, tgt.x, tgt.z, 4, dt); else if (n.homeYaw !== undefined && n.state === 'stand') n.yaw = wrapPi(n.yaw + wrapPi(n.homeYaw - n.yaw) * Math.min(1, dt * 2));
+      } else if (n.state === 'hit') {
+        n.hitT += dt; var T = n.hitT, fall = 1.35, down = 0.35, stay = n.stayDown, up = 0.9;
+        if (T < down) { n.fall = -fall * easeOut(T / down); n.lie = 0.1 * (T / down); }
+        else if (T < down + stay) { n.fall = -fall; n.lie = 0.12; }
+        else if (T < down + stay + up) { var u = (T - down - stay) / up; n.fall = -fall * (1 - easeIn(u)); n.lie = 0.12 * (1 - u); }
+        else { n.fall = 0; n.lie = 0; n.state = n.crim ? (n.ko ? 'flee' : 'hunt') : 'flee'; n.stateT = 0; setAnim(n, 'mf'); n.mood = 'angry'; if (n.crim && n.ko) crimSay(n, 'flee'); }
+        setAnim(n, n.g === 'f' ? 'fi' : 'mi'); n.time = 0;
+      }
+      if (n.state !== 'hit') { n.fall *= Math.max(0, 1 - dt * 10); n.lie *= Math.max(0, 1 - dt * 10); }
+      var tgt2 = null;
+      if (n.state === 'chat' || n.state === 'wait' || n.state === 'talk') tgt2 = n.lookAt || { x: cam[0], z: cam[2] };
+      else if (dPl < 6 && n.state !== 'hit') tgt2 = { x: cam[0], z: cam[2] };
+      var wy = 0, wp = 0;
+      if (tgt2) { var d2 = wrapPi(Math.atan2(tgt2.x - n.x, tgt2.z - n.z) - n.yaw); wy = Math.max(-1.0, Math.min(1.0, d2)); wp = tgt2.x === cam[0] && tgt2.z === cam[2] ? Math.max(-.35, Math.min(.35, -Math.atan2(cam[1] - (n.y + 1.6), Math.max(1, dPl)))) : 0; }
+      if (n.mood !== 'neutral' && n.moodT && ST.t > n.moodT) n.mood = 'neutral';
+      var k = 1 - Math.exp(-6 * dt); n.headYaw += (wy - n.headYaw) * k; n.headPitch += (wp - n.headPitch) * k;
+      n.blinkT -= dt; if (n.blinkT < 0) { n.blinkT = 2 + Math.random() * 4; n.blinkP = 0.16; }
+      if (n.blinkP > 0) { n.blinkP -= dt; n.mBlink = Math.sin(Math.max(0, n.blinkP) / 0.16 * Math.PI); } else n.mBlink = 0;
+      if (n.state === 'hit') n.mBlink = 1;
+      var amp = n.speaking ? speakAmp(n) : 0;
+      n.mAA += (amp * 0.9 - n.mAA) * Math.min(1, dt * 20); n.mOH += ((n.speaking ? amp * 0.5 * (0.5 + 0.5 * Math.sin(ST.t * 9 + n.id)) : 0) - n.mOH) * Math.min(1, dt * 14);
+      var smileT = n.speaking ? 0.2 : (n.mood === 'angry' || n.state === 'hit' ? 0 : 0.2 + (n.mood === 'happy' ? .5 : 0));
+      n.mSmile += (smileT - n.mSmile) * Math.min(1, dt * 4);
+    }
+    if (!PL.out && PL.hp < 100 && ST.t - PL.last > 6) { PL.hp = Math.min(100, PL.hp + 5 * dt); hpDraw(); }
+    crimWaves(dt);
+    conversations(dt);
+    bubbles(dt);
+    interact(dt);
+  }
+  var PL = { hp: 100, last: -99, out: false }, waveT = 25;
+  function despawn(n) { n.away = true; n.hidden = true; n.state = 'away'; n.say = null; n.speaking = null; n.busy = false; if (BUB[n.id]) BUB[n.id].style.display = 'none'; }
+  function crimSay(n, ev) {
+    if (n.busy || n.away) return; n.busy = true;
+    ask(n, CRIMP[ev], 'crim:' + ev, 4).then(function (t) { return say(n, t, { force: true }); }).then(function () { n.busy = false; });
+  }
+  function simCrim(n, dt, dPl, cam) {
+    var sk;
+    if (PL.out && n.state !== 'flee') { n.state = 'flee'; n.stateT = 0; }
+    if (n.state === 'flee') {
+      setAnim(n, 'mf'); var ax = n.x - cam[0], az = n.z - cam[2], al = Math.hypot(ax, az) || 1; faceTo(n, n.x + ax, n.z + az, 8, dt);
+      var sp = skinFor(PEOPLE[n.model], 'mf').speed * 1.25; n.x += ax / al * sp * dt; n.z += az / al * sp * dt;
+      if (n.stateT > 6 || dPl > 90) despawn(n); return;
+    }
+    if (n.state === 'hunt') {
+      if (dPl > 120) return despawn(n);
+      setAnim(n, 'mf'); faceTo(n, cam[0], cam[2], 7, dt);
+      if (!n.spotted && dPl < 38) { n.spotted = true; crimSay(n, 'spot'); }
+      n.tauntT -= dt; if (n.tauntT < 0 && n.spotted && dPl < 30) { n.tauntT = 7 + Math.random() * 6; crimSay(n, 'taunt'); }
+      if (dPl > 1.25) { var v = skinFor(PEOPLE[n.model], 'mf').speed * n.spd * 1.05; n.x += Math.sin(n.yaw) * v * dt; n.z += Math.cos(n.yaw) * v * dt; }
+      else { n.state = 'attack'; n.stateT = 0; n.struck = false; n.time = 0; }
+    } else if (n.state === 'attack') {
+      setAnim(n, 'mi'); faceTo(n, cam[0], cam[2], 8, dt); var t = n.stateT;
+      n.fall = t < 0.35 ? -0.3 * (t / 0.35) : t < 0.5 ? -0.3 + 0.75 * ((t - 0.35) / 0.15) : Math.max(0, 0.45 * (1 - (t - 0.5) / 0.4));
+      n.mAA = Math.max(n.mAA, t > 0.3 && t < 0.6 ? 0.8 : 0);
+      if (t >= 0.5 && !n.struck) { n.struck = true; if (dPl < 2.1) playerHit(n); }
+      if (t > 1.15) { n.fall = 0; n.state = dPl > 1.8 ? 'hunt' : 'attack'; n.stateT = 0; n.struck = false; }
+    }
+  }
+  function crimWaves(dt) {
+    if (STORE.crim === false || PL.out) return;
+    var alive = NPCS.filter(function (n) { return n.crim && !n.away; }).length;
+    waveT -= dt; if (waveT > 0 || alive >= 3 || chatOpen) return;
+    waveT = 50 + Math.random() * 40;
+    var free = NPCS.filter(function (n) { return n.crim && n.away; }), want = 2, cam = ST.cam;
+    for (var k = 0; k < want && free.length; k++) {
+      var n = free.splice(Math.floor(Math.random() * free.length), 1)[0], ok = false, tries = 0;
+      while (!ok && tries++ < 60) {
+        var L = pick(LOOPS), path = loopFor(L[0], L[1], 22.5, true), q = at(path, Math.random() * path.L), d = Math.hypot(q[0] - cam[0], q[1] - cam[2]);
+        if (d > 34 && d < 64) { n.x = q[0] + (Math.random() - .5) * 4; n.z = q[1] + (Math.random() - .5) * 4; ok = true; }
+      }
+      if (!ok) continue;
+      n.away = false; n.hidden = false; n.state = 'hunt'; n.stateT = 0; n.hp = 100; n.ko = false; n.hitCount = 0; n.fall = 0; n.lie = 0; n.y = .15; n.busy = false; n.spotted = false; n.tauntT = 4 + Math.random() * 4; n.mood = 'angry'; n.say = null; n.mem = []; n.lookAt = null; n.struck = false;
+      n.yaw = Math.atan2(cam[0] - n.x, cam[2] - n.z); setAnim(n, 'mf');
+    }
+  }
+  var FX = {};
+  function playerHit(n) {
+    PL.hp -= 11 + Math.random() * 6; PL.last = ST.t; thud(n); flash(); shake(); crimSay(n, 'attack');
+    if (PL.hp <= 0) knockout(); hpDraw();
+  }
+  function knockout() {
+    PL.hp = 0; PL.out = true; if (FX.ko) { FX.ko.style.display = 'flex'; FX.ko.style.opacity = '0'; requestAnimationFrame(function () { FX.ko.style.opacity = '1'; }); }
+    var near = NPCS.filter(function (n) { return n.crim && !n.away; })[0]; if (near) crimSay(near, 'win');
+    setTimeout(function () { if (FX.ko) { FX.ko.style.opacity = '0'; setTimeout(function () { FX.ko.style.display = 'none'; }, 700); } PL.out = false; PL.hp = 60; PL.last = ST.t; hpDraw(); }, 4800);
+  }
+  function flash() { if (!FX.flash) return; FX.flash.style.transition = 'none'; FX.flash.style.opacity = '1'; requestAnimationFrame(function () { requestAnimationFrame(function () { FX.flash.style.transition = 'opacity .45s'; FX.flash.style.opacity = '0'; }); }); }
+  function shake() {
+    var c = API && API.gl && API.gl.canvas; if (!c) return; var t0 = performance.now();
+    (function step() { var k = 1 - (performance.now() - t0) / 280; if (k <= 0) { c.style.transform = ''; return; } c.style.transform = 'translate(' + ((Math.random() - .5) * 18 * k).toFixed(1) + 'px,' + ((Math.random() - .5) * 12 * k).toFixed(1) + 'px)'; requestAnimationFrame(step); })();
+  }
+  function hpDraw() { if (FX.bar) { FX.bar.style.width = Math.max(0, PL.hp) + '%'; FX.wrap.style.display = (PL.hp < 99.5 || PL.out) ? 'block' : 'none'; } }
+  function easeOut(t) { return 1 - (1 - t) * (1 - t); }
+  function easeIn(t) { return t * t; }
+  function inFront(n, p) { var dx = p[0] - n.x, dz = p[2] - n.z, d = Math.hypot(dx, dz) || 1; return (dx * Math.sin(n.yaw) + dz * Math.cos(n.yaw)) / d > 0.6; }
+
+  var AUD = { ctx: null, master: null, active: null };
+  function audio() {
+    if (AUD.ctx) { if (AUD.ctx.state === 'suspended') AUD.ctx.resume(); return AUD.ctx; }
+    try { var C_ = window.AudioContext || window.webkitAudioContext; AUD.ctx = new C_(); AUD.master = AUD.ctx.createGain(); AUD.master.gain.value = STORE.vol; AUD.master.connect(AUD.ctx.destination); } catch (e) { AUD.ctx = null; }
+    return AUD.ctx;
+  }
+  function updateListener() {
+    var c = AUD.ctx; if (!c || !c.listener) return; var L = c.listener, f = ST.fwd, p = ST.cam;
+    try {
+      if (L.positionX) { L.positionX.value = p[0]; L.positionY.value = p[1]; L.positionZ.value = p[2]; L.forwardX.value = f[0]; L.forwardY.value = f[1]; L.forwardZ.value = f[2]; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
+      else { L.setPosition(p[0], p[1], p[2]); L.setOrientation(f[0], f[1], f[2], 0, 1, 0); }
+    } catch (e) {}
+  }
+  function speakAmp(n) {
+    var s = n.speaking; if (!s) return 0;
+    if (s.an) { s.an.getByteTimeDomainData(s.buf); var sum = 0; for (var i = 0; i < s.buf.length; i++) { var v = (s.buf[i] - 128) / 128; sum += v * v; } return Math.min(1, Math.sqrt(sum / s.buf.length) * 5); }
+    return 0.35 + 0.35 * Math.abs(Math.sin(ST.t * 11 + n.id * 3)) * (Math.sin(ST.t * 3.1 + n.id) > -0.4 ? 1 : 0.2);
+  }
+  function thud(n) {
+    var c = audio(); if (!c) return; var t = c.currentTime, len = Math.floor(c.sampleRate * 0.18), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    var s = c.createBufferSource(); s.buffer = b; var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; var g = c.createGain(); g.gain.value = 0.9;
+    var pn = c.createPanner(); pn.panningModel = 'equalpower'; pn.refDistance = 2; pn.positionX && (pn.positionX.value = n.x); pn.positionY && (pn.positionY.value = n.y + 1); pn.positionZ && (pn.positionZ.value = n.z);
+    s.connect(f); f.connect(g); g.connect(pn); pn.connect(AUD.master); s.start(t);
+    var o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.16); var g2 = c.createGain(); g2.gain.setValueAtTime(0.7, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g2); g2.connect(pn); o.start(t); o.stop(t + 0.22);
+  }
+
+  var BR = { llm: { state: 'idle', progress: 0, text: '', engine: null, worker: null, q: [], busy: false, id: '' }, tts: { state: 'idle', progress: 0, text: '', worker: null, pend: {}, seq: 0, files: {}, q: [], busy: false } };
+  function setStatus() { var el = UI && UI.status; if (!el) return; var a = BR.llm, b = BR.tts; var line = []; line.push('Brain: ' + (a.state === 'ready' ? 'ready' : a.state === 'loading' ? 'loading ' + Math.round(a.progress * 100) + '%' : a.state === 'fail' ? 'unavailable (' + a.text + ')' : a.state === 'off' ? 'basic mode' : 'off')); line.push('Voices: ' + (b.state === 'ready' ? 'ready' : b.state === 'loading' ? 'loading ' + Math.round(b.progress * 100) + '%' : b.state === 'fail' ? 'unavailable (' + b.text + ')' : b.state === 'off' ? 'off' : 'off')); el.textContent = line.join('   '); if (UI.bar) { var pr = ((a.state === 'loading' ? a.progress : (a.state === 'ready' ? 1 : 0)) + (b.state === 'loading' ? b.progress : (b.state === 'ready' ? 1 : 0))) / 2; UI.bar.style.width = Math.round(pr * 100) + '%'; UI.barWrap.style.display = (a.state === 'loading' || b.state === 'loading') ? 'block' : 'none'; } if (UI.chip) { var load = a.state === 'loading' || b.state === 'loading'; UI.chip.textContent = load ? 'Citizens waking up… ' + Math.round(((a.progress || 0) + (b.progress || 0)) * 50) + '%' : (a.state === 'ready' ? 'Citizens: AI' : 'Citizens: basic'); } }
+
+  function loadBrain() {
+    var L = BR.llm; if (L.state === 'loading' || L.state === 'ready') return;
+    if (!navigator.gpu) { L.state = 'fail'; L.text = 'no WebGPU in this browser'; setStatus(); return; }
+    L.state = 'loading'; L.progress = 0; setStatus();
+    navigator.gpu.requestAdapter().then(function (ad) {
+      if (!ad) throw new Error('WebGPU is off');
+      var f16 = ad.features.has('shader-f16'), id = STORE.model + (f16 ? '-q4f16_1-MLC' : '-q4f32_1-MLC');
+      L.id = id;
+      return import(LLM_LIB).then(function (lib) {
+        var code = 'import { WebWorkerMLCEngineHandler } from ' + JSON.stringify(LLM_LIB) + ';var h = new WebWorkerMLCEngineHandler(); self.onmessage = function (m) { h.onmessage(m); };self.postMessage({ gggsReady: true });';
+        var w = L.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+        return new Promise(function (ok, fail) { w.onerror = function () { fail(new Error('engine blocked')); }; w.addEventListener('message', function r(m) { if (m.data && m.data.gggsReady) { w.removeEventListener('message', r); ok(); } }); })
+          .then(function () { return lib.CreateWebWorkerMLCEngine(w, id, { initProgressCallback: function (p) { L.progress = p.progress || 0; setStatus(); } }); });
+      });
+    }).then(function (eng) { L.engine = eng; L.state = 'ready'; L.progress = 1; setStatus(); pumpLLM(); }).catch(function (e) { L.state = 'fail'; L.text = String(e && e.message || e).slice(0, 60); setStatus(); });
+  }
+  function llmAsk(messages, prio, maxTok) {
+    var L = BR.llm;
+    return new Promise(function (ok) {
+      if (L.state !== 'ready') return ok(null);
+      L.q.push({ m: messages, prio: prio || 0, ok: ok, tok: maxTok || 56, t: performance.now() });
+      L.q.sort(function (a, b) { return b.prio - a.prio || a.t - b.t; });
+      pumpLLM();
+    });
+  }
+  function pumpLLM() {
+    var L = BR.llm; if (L.busy || !L.engine || !L.q.length) return;
+    var job = L.q.shift(); L.busy = true;
+    if (job.prio < 5 && performance.now() - job.t > 20000) { L.busy = false; job.ok(null); return pumpLLM(); }
+    L.engine.chat.completions.create({ messages: job.m, max_tokens: job.tok, temperature: 0.85, top_p: 0.92, frequency_penalty: 0.4 }).then(function (r) {
+      L.busy = false; job.ok(r.choices && r.choices[0] && r.choices[0].message.content || null); pumpLLM();
+    }).catch(function () { L.busy = false; job.ok(null); pumpLLM(); });
+  }
+  function loadVoices() {
+    var T = BR.tts; if (T.state === 'loading' || T.state === 'ready') return;
+    T.state = 'loading'; T.progress = 0; setStatus();
+    var code = 'import { KokoroTTS } from ' + JSON.stringify(TTS_LIB) + ';var tts=null;self.onmessage=async function(e){var d=e.data;if(d.init){try{tts=await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm",progress_callback:function(p){self.postMessage({prog:p})}});self.postMessage({ready:1})}catch(err){self.postMessage({fail:String(err&&err.message||err)})}}else if(d.say){try{var a=await tts.generate(d.text,{voice:d.voice,speed:d.speed||1});var b=a.audio.slice();self.postMessage({id:d.id,audio:b,rate:a.sampling_rate},[b.buffer])}catch(err){try{var a2=await tts.generate(d.text,{voice:d.g==="f"?"af_heart":"am_adam",speed:d.speed||1});var b2=a2.audio.slice();self.postMessage({id:d.id,audio:b2,rate:a2.sampling_rate},[b2.buffer])}catch(e2){self.postMessage({id:d.id,fail:String(e2)})}}}};';
+    try {
+      var w = T.worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+      w.onerror = function () { if (T.state !== 'ready') { T.state = 'fail'; T.text = 'voice engine blocked'; setStatus(); } };
+      w.onmessage = function (e) {
+        var d = e.data;
+        if (d.prog) { var p = d.prog; if (p.file && p.total) { T.files[p.file] = [p.loaded || 0, p.total]; var l = 0, t = 0; for (var k in T.files) { l += T.files[k][0]; t += T.files[k][1]; } T.progress = t ? l / t : 0; setStatus(); } }
+        else if (d.ready) { T.state = 'ready'; T.progress = 1; setStatus(); pumpTTS(); }
+        else if (d.fail && !d.id) { T.state = 'fail'; T.text = d.fail.slice(0, 60); setStatus(); }
+        else if (d.id) { var job = T.pend[d.id]; delete T.pend[d.id]; T.busy = false; if (job) { if (d.audio) job.ok({ data: d.audio, rate: d.rate }); else job.ok(null); } pumpTTS(); }
+      };
+      w.postMessage({ init: 1 });
+    } catch (e) { T.state = 'fail'; T.text = String(e).slice(0, 60); setStatus(); }
+  }
+  function ttsMake(text, n) {
+    var T = BR.tts;
+    return new Promise(function (ok) {
+      if (T.state !== 'ready') return ok(null);
+      var id = ++T.seq; T.q.push({ id: id, text: text, voice: n.voice, g: n.g, speed: 0.96 + (n.id % 5) * 0.025, ok: ok, t: performance.now() }); pumpTTS();
+    });
+  }
+  function pumpTTS() {
+    var T = BR.tts; if (T.busy || T.state !== 'ready' || !T.q.length) return;
+    var job = T.q.shift(); if (performance.now() - job.t > 12000) { job.ok(null); return pumpTTS(); }
+    T.busy = true; T.pend[job.id] = job; T.worker.postMessage({ say: 1, id: job.id, text: job.text, voice: job.voice, g: job.g, speed: job.speed });
+  }
+
+  var FALLBACK = {
+    greet: ['Hey there!', 'Hi! Nice day for a walk, huh?', 'Oh, hello. Need something?', 'Hey. How is your day going?', 'Hello! Haven\'t seen you around here before.'],
+    how: ['Not bad, just getting through the day. You?', 'Can\'t complain. Mol Ave keeps me busy.', 'Pretty good actually. How about you?', 'Tired, but okay. Thanks for asking.'],
+    name: ['I\'m {name}. And you?', '{name}. I\'m a {job}. Nice to meet you.', 'Name\'s {name}. What brings you downtown?'],
+    job: ['I\'m a {job}. It pays the rent, mostly.', 'I work as a {job}. Some days are better than others.', 'I\'m a {job}. Honestly, I like it more than I admit.'],
+    place: ['Try {place}. It\'s just a short walk from here.', '{place} is your best bet around here.', 'I\'d check {place}. Never really let me down.'],
+    crowbar: ['Is that a crowbar? Please keep it away from me.', 'Hey, careful with that thing, okay?', 'I heard somebody was swinging a crowbar around town. Was that you?'],
+    sorry: ['It\'s fine. Just don\'t do it again.', 'Okay, okay. Apology accepted. Mostly.', 'Alright. We\'ll call it even.'],
+    joke: ['Why did the pizza go to the bank? It needed more dough.', 'I tried to catch fog yesterday. I mist.', 'My phone is on one percent and so is my patience.'],
+    weather: ['Looks nice out, but the clouds can\'t decide.', 'Honestly the weather is the best thing about today.', 'Bit chilly, but I\'m not complaining.'],
+    bye: ['Take care!', 'See you around.', 'Bye now. Stay out of trouble.'],
+    thanks: ['No problem at all.', 'Anytime.', 'Sure thing.'],
+    other: ['Huh, interesting. Tell me more.', 'I never thought about it that way.', 'Right. That\'s actually kind of funny.', 'Hm. I\'ll have to think about that one.', 'Okay. And what about you?'],
+    hit: ['Ow! What was that for?!', 'Hey! Are you crazy?!', 'Ouch! Why would you do that?!', 'What is wrong with you?!', 'Hey! Back off with that crowbar!'],
+    hit2: ['Stop it! I\'m calling the police!', 'Seriously, knock it off!', 'I said stop! Somebody help!'],
+    chat: ['Did you see the line at Molmart earlier?', 'I swear this street gets busier every week.', 'You hear that? Somebody is playing music at the park.', 'My feet are killing me today.', 'I need a coffee in the worst way.', 'Did you try the new slice at Pizza Mol?', 'The arcade got a new machine, I heard.', 'I can\'t believe how fast this week went.'],
+    answer: ['Ha, yeah, exactly.', 'Tell me about it.', 'That\'s what I keep saying.', 'Honestly, same.', 'No kidding. Anyway, I should get moving.', 'Right? Anyway, good talking to you.']
+  };
+  function fill(s, n) { return s.replace('{name}', n.name).replace('{job}', n.job).replace('{place}', pick(PLACES)); }
+  function fallbackReply(n, text, event) {
+    if (event && event.indexOf('crim:') === 0) return pick(CRIMLINES[event.slice(5)]);
+    if (event === 'hit') return pick(n.hitCount > 1 ? FALLBACK.hit2.concat(FALLBACK.hit) : FALLBACK.hit);
+    var t = (text || '').toLowerCase();
+    var cat = /(thank|thx|cheers)/.test(t) ? 'thanks' : /(bye|see you|later|gotta go)/.test(t) ? 'bye' : /(sorry|my bad|apolog)/.test(t) ? 'sorry' : /(crowbar|hit you|hurt|whack|smack)/.test(t) ? 'crowbar' : /(your name|who are you|what.s your name)/.test(t) ? 'name' : /(for a living|your job|do you work|what do you do)/.test(t) ? 'job' : /(how are you|how.s it going|what.s up|how do you do)/.test(t) ? 'how' : /(where|find|nearest|looking for|directions).*(food|pizza|bank|arcade|park|barber|shop|phone|parts|store|mall|eat|coffee)/.test(t) ? 'place' : /(joke|funny|laugh)/.test(t) ? 'joke' : /weather|rain|sun|cold|hot/.test(t) ? 'weather' : /\b(hi|hello|hey|yo|sup|howdy|good (morning|evening|afternoon))\b/.test(t) ? 'greet' : 'other';
+    return fill(pick(FALLBACK[cat]), n);
+  }
+  function persona(n, extra) {
+    return 'You are ' + n.name + ', a ' + n.age + ' year old ' + n.g.replace('m', 'man').replace('f', 'woman') + ' who works as a ' + n.job + ' in Molcity, a modern city with Mol Ave, Pine Street, Molmart, Pizza Mol, a 24/7 arcade, Auto Parts, a barber, a phone shop, First Mol Bank and Mol Park. Personality: ' + n.trait + '. Current mood: ' + n.mood + '. ' +
+      (n.crim ? 'You are a street criminal who attacks and robs strangers. Be menacing in short blunt sentences, but keep it PG-13: no slurs, no sexual content. ' : '') + 'Speak like a real person in casual spoken English. Reply with ONE or TWO short sentences, under 25 words total. No emojis, no asterisks, no stage directions, no quotation marks, no lists. Never say you are an AI. Never mention blood, gore or injuries.' + (extra || '');
+  }
+  function clean(s) {
+    if (!s) return '';
+    s = s.replace(/\*[^*]*\*/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/["“”]/g, '').replace(/^[A-Z][A-Za-z ]{0,18}:\s*/, '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim();
+    var parts = s.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [s];
+    s = parts.slice(0, 2).join(' ').trim();
+    if (s.length > 170) s = s.slice(0, 170).replace(/\s+\S*$/, '') + '.';
+    s = s.replace(/\b(blood\w*|bleed\w*|gore|gory)\b/gi, 'pain');
+    return s;
+  }
+  function ask(n, userText, event, prio) {
+    var msgs = [{ role: 'system', content: persona(n, event === 'hit' ? ' The player just hit you with a crowbar. React in character, upset or scared, in one short sentence. Do not describe any injury.' : '') }];
+    n.mem.slice(-8).forEach(function (m) { msgs.push(m); });
+    if (event === 'hit') msgs.push({ role: 'user', content: '[The stranger just whacked you with a crowbar.]' });
+    else msgs.push({ role: 'user', content: userText });
+    return llmAsk(msgs, prio === undefined ? 10 : prio).then(function (r) {
+      var out = clean(r); if (!out) out = fallbackReply(n, userText, event);
+      if (event !== 'hit') { n.mem.push({ role: 'user', content: userText }); n.mem.push({ role: 'assistant', content: out }); } else { n.mem.push({ role: 'user', content: '[The stranger hit you with a crowbar.]' }); n.mem.push({ role: 'assistant', content: out }); }
+      if (n.mem.length > 16) n.mem.splice(0, n.mem.length - 16);
+      return out;
+    });
+  }
+
+  var BUB = [];
+  function bubbleFor(n) { var b = BUB[n.id]; if (b) return b; b = document.createElement('div'); b.style.cssText = 'position:fixed;left:0;top:0;transform:translate(-50%,-100%);max-width:240px;padding:6px 10px;border-radius:12px;background:rgba(18,20,26,.86);color:#fff;font:600 14px/1.25 ' + FONT + ';text-align:center;pointer-events:none;z-index:9997;display:none;box-shadow:0 2px 8px #0008'; var nm = document.createElement('div'); nm.style.cssText = 'font:700 11px ' + FONT + ';color:#ffd36b;margin-bottom:2px'; var tx = document.createElement('div'); b.appendChild(nm); b.appendChild(tx); b.nm = nm; b.tx = tx; document.body.appendChild(b); BUB[n.id] = b; return b; }
+  function bubbles(dt) { }
+  function overlay(list) {
+    var now = ST.t;
+    NPCS.forEach(function (n) {
+      var b = BUB[n.id], s = n.say;
+      if (!s || !STORE.bubbles) { if (b && b.style.display !== 'none') b.style.display = 'none'; return; }
+      if (now > s.until) { n.say = null; if (b) b.style.display = 'none'; return; }
+      var pr = project(n.x, n.y + (n.fall < -0.3 ? 0.5 : 2.05), n.z);
+      if (!pr || pr[2] > 40) { if (b && b.style.display !== 'none') b.style.display = 'none'; return; }
+      b = bubbleFor(n); if (b.tx.textContent !== s.text) { b.tx.textContent = s.text; b.nm.textContent = n.name; b.nm.style.color = n.crim ? '#ff8a7a' : '#ffd36b'; }
+      b.style.display = 'block'; b.style.left = pr[0] + 'px'; b.style.top = pr[1] + 'px'; b.style.opacity = Math.max(0.35, Math.min(1, 1.6 - pr[2] / 30));
+    });
+    updateListener();
+  }
+  function say(n, text, opts) {
+    opts = opts || {};
+    return new Promise(function (done) {
+      var d = playerDist(n);
+      if (d > 45 && !opts.force) { setTimeout(done, 400); return; }
+      var finish = function () { n.speaking = null; setTimeout(function () { if (n.say && n.say.text === text) n.say = null; }, 450); done(); };
+      var start = function (clip) {
+        var c = clip && audio(), dur = Math.max(1.6, text.length / 13 + 0.5);
+        n.say = { text: text, until: ST.t + dur + 0.8 };
+        if (clip && c) {
+          try {
+            var buf = c.createBuffer(1, clip.data.length, clip.rate); buf.getChannelData(0).set(clip.data);
+            var src = c.createBufferSource(); src.buffer = buf; var pn = c.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = 2.5; pn.rolloffFactor = 1.3; pn.maxDistance = 60;
+            var an = c.createAnalyser(); an.fftSize = 512; var gn = c.createGain(); gn.gain.value = 1.2;
+            src.connect(gn); gn.connect(an); an.connect(pn); pn.connect(AUD.master);
+            n.speaking = { an: an, buf: new Uint8Array(an.fftSize), pn: pn }; dur = buf.duration;
+            n.say.until = ST.t + dur + 0.6;
+            var upd = setInterval(function () { if (!n.speaking || n.speaking.pn !== pn) return clearInterval(upd); if (pn.positionX) { pn.positionX.value = n.x; pn.positionY.value = n.y + 1.6; pn.positionZ.value = n.z; } else pn.setPosition(n.x, n.y + 1.6, n.z); }, 60);
+            if (pn.positionX) { pn.positionX.value = n.x; pn.positionY.value = n.y + 1.6; pn.positionZ.value = n.z; } else pn.setPosition(n.x, n.y + 1.6, n.z);
+            src.onended = function () { clearInterval(upd); setTimeout(finish, 180); };
+            src.start();
+            return;
+          } catch (e) {}
+        }
+        n.speaking = { an: null };
+        setTimeout(finish, dur * 1000);
+      };
+      if (BR.tts.state === 'ready' && d < 40) ttsMake(text, n).then(start); else start(null);
+    });
+  }
+
+  var CONV = [];
+  function ambientGreet(n) {
+    if (n.busy) return; n.busy = true;
+    ask(n, '[A stranger stops in front of you on the sidewalk. Say a quick friendly or curious line to them.]', null, 1).then(function (t) { return say(n, t); }).then(function () { n.busy = false; });
+  }
+  function startConv(a, b, topic) {
+    var cv = { a: a, b: b, turns: 0, max: 3 + Math.floor(Math.random() * 3), log: [], topic: topic, done: false };
+    CONV.push(cv); a.busy = b.busy = true; a.convWith = b; b.convWith = a;
+    [a, b].forEach(function (n) { n.prevState = n.state; n.state = 'chat'; n.stateT = 0; });
+    a.lookAt = b; b.lookAt = a;
+    runConv(cv);
+  }
+  function endConv(cv) {
+    cv.done = true; var i = CONV.indexOf(cv); if (i >= 0) CONV.splice(i, 1);
+    [cv.a, cv.b].forEach(function (n) { n.busy = false; n.convWith = null; n.lookAt = null; n.cool = 25 + Math.random() * 40; n.state = n.spot !== null ? 'stand' : 'walk'; n.stateT = 0; });
+  }
+  function runConv(cv) {
+    if (cv.done) return;
+    var speaker = cv.turns % 2 ? cv.b : cv.a, other = speaker === cv.a ? cv.b : cv.a;
+    if (cv.turns >= cv.max || playerDist(cv.a) > 55 || cv.a.state === 'hit' || cv.b.state === 'hit' || cv.a.state === 'talk' || cv.b.state === 'talk') return endConv(cv);
+    var msgs = [{ role: 'system', content: persona(speaker, ' You are chatting with ' + other.name + ', a ' + other.job + '. Topic to start with: ' + cv.topic + '. Keep the conversation going naturally and react to what they just said.') }];
+    cv.log.forEach(function (l) { msgs.push({ role: l.who === speaker ? 'assistant' : 'user', content: l.text }); });
+    if (!cv.log.length) msgs.push({ role: 'user', content: '[Start the conversation with ' + other.name + ' about ' + cv.topic + '.]' });
+    var last = cv.turns === cv.max - 1 ? ' (This is your last line. Wrap up and say goodbye.)' : '';
+    if (last) msgs[0].content += last;
+    llmAsk(msgs, 2).then(function (r) {
+      var t = clean(r);
+      if (!t) t = cv.turns === 0 ? pick(FALLBACK.chat) : (cv.turns === cv.max - 1 ? pick(FALLBACK.bye) : pick(FALLBACK.answer));
+      cv.log.push({ who: speaker, text: t });
+      return say(speaker, t);
+    }).then(function () { cv.turns++; setTimeout(function () { runConv(cv); }, 300 + Math.random() * 500); });
+  }
+  var convT = 0;
+  function conversations(dt) {
+    convT -= dt; if (convT > 0) return; convT = 0.7;
+    if (CONV.length >= 2 || STORE.mode === 'off') return;
+    var i, j, a, b;
+    for (i = 0; i < SPOTS.length; i += 2) {
+      a = NPCS.filter(function (n) { return n.spot === i; })[0]; b = a && a.partner;
+      if (a && b && !a.busy && !b.busy && a.cool < 0 && b.cool < 0 && playerDist(a) < 32 && a.state === 'stand' && b.state === 'stand' && CONV.length < 2) { startConv(a, b, pick(TOPICS)); }
+    }
+    for (i = 0; i < NPCS.length && CONV.length < 2; i++) {
+      a = NPCS[i]; if (a.busy || a.cool > 0 || a.state !== 'walk' || a.spot !== null || playerDist(a) > 30) continue;
+      for (j = i + 1; j < NPCS.length; j++) {
+        b = NPCS[j]; if (b.busy || b.cool > 0 || b.state !== 'walk' || b.spot !== null) continue;
+        if (Math.hypot(a.x - b.x, a.z - b.z) < 3.2) { startConv(a, b, pick(TOPICS)); break; }
+      }
+    }
+  }
+
+  var UI = {}, chatNpc = null, chatOpen = false;
+  function el(t, css, text) { var e = document.createElement(t); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  function stop(e) { e.stopPropagation(); }
+  function buildUI() {
+    var f = 'font:600 13px ' + FONT + ';';
+    var wrap = el('div', 'position:fixed;left:10px;top:8px;z-index:100001;color:#fff;' + f);
+    UI.chip = el('button', f + 'padding:6px 10px;border:0;border-radius:4px;background:#000a;color:#fff;cursor:pointer', 'Citizens');
+    var panel = UI.panel = el('div', 'display:none;margin-top:6px;padding:12px;border-radius:6px;background:#111e;width:270px;text-align:left;' + f);
+    UI.status = el('div', 'font-weight:400;white-space:pre-wrap;margin:0 0 8px'); panel.appendChild(UI.status);
+    UI.barWrap = el('div', 'display:none;height:6px;border-radius:3px;background:#333;margin:0 0 8px;overflow:hidden'); UI.bar = el('div', 'height:100%;width:0;background:#4fb6ff'); UI.barWrap.appendChild(UI.bar); panel.appendChild(UI.barWrap);
+    function btn(text, bg, fn) { var b = el('button', f + 'display:block;width:100%;margin:0 0 8px;padding:8px;border:0;border-radius:4px;color:#fff;cursor:pointer;background:' + bg, text); b.onclick = fn; panel.appendChild(b); return b; }
+    btn('Wake the citizens (AI brain + voices)', '#2e9e4f', function () { STORE.mode = 'ai'; save(); loadBrain(); loadVoices(); });
+    btn('Brain only (no voices)', '#1b7fe0', function () { STORE.mode = 'ai'; save(); loadBrain(); });
+    var sel = el('select', f + 'display:block;width:100%;margin:0 0 8px;padding:6px;border-radius:4px;border:0');
+    [['Llama-3.2-1B-Instruct', 'Llama 3.2 1B (smarter)'], ['SmolLM2-360M-Instruct', 'SmolLM2 360M (lighter)']].forEach(function (o) { var op = el('option', ''); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); }); sel.value = STORE.model; sel.onchange = function () { STORE.model = sel.value; save(); }; panel.appendChild(sel);
+    var vl = el('div', 'font-weight:400;margin:0 0 4px', 'Voice volume'); panel.appendChild(vl);
+    var vr = el('input', 'width:100%;margin:0 0 8px'); vr.type = 'range'; vr.min = 0; vr.max = 100; vr.value = Math.round(STORE.vol * 100); vr.oninput = function () { STORE.vol = vr.value / 100; save(); if (AUD.master) AUD.master.gain.value = STORE.vol; }; panel.appendChild(vr);
+    var ct = btn('Criminals: ' + (STORE.crim === false ? 'off' : 'on'), '#8a3a2a', function () { STORE.crim = STORE.crim === false; save(); ct.textContent = 'Criminals: ' + (STORE.crim === false ? 'off' : 'on'); if (STORE.crim === false) NPCS.forEach(function (n) { if (n.crim && !n.away) despawn(n); }); });
+    var bt = btn('Speech bubbles: ' + (STORE.bubbles ? 'on' : 'off'), '#555', function () { STORE.bubbles = !STORE.bubbles; save(); bt.textContent = 'Speech bubbles: ' + (STORE.bubbles ? 'on' : 'off'); });
+    panel.appendChild(el('div', 'font-weight:400;opacity:.75;margin:0', 'Press T near someone to talk. A crowbar knocks people down, with no blood. The first load downloads the AI once and keeps it for next time.'));
+    wrap.appendChild(UI.chip); wrap.appendChild(panel); document.body.appendChild(wrap);
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend', 'wheel'].forEach(function (k) { wrap.addEventListener(k, stop); });
+    UI.chip.onclick = function () { var s = panel.style.display === 'none'; panel.style.display = s ? 'block' : 'none'; if (s && document.pointerLockElement) document.exitPointerLock(); };
+    UI.hint = el('div', 'position:fixed;left:50%;bottom:16%;transform:translateX(-50%);padding:7px 14px;border-radius:16px;background:rgba(0,0,0,.6);color:#fff;pointer-events:auto;cursor:pointer;display:none;z-index:9996;' + f);
+    UI.hint.addEventListener('click', function (e) { e.stopPropagation(); if (ST.near) openChat(ST.near); });
+    UI.hint.addEventListener('touchend', function (e) { e.stopPropagation(); e.preventDefault(); if (ST.near) openChat(ST.near); });
+    document.body.appendChild(UI.hint);
+    FX.flash = el('div', 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:9995;background:radial-gradient(ellipse at center,rgba(255,255,255,0) 40%,rgba(255,255,255,.55) 100%)'); document.body.appendChild(FX.flash);
+    FX.wrap = el('div', 'position:fixed;left:16px;bottom:76px;width:150px;display:none;z-index:9995;' + f + 'color:#fff;text-shadow:0 1px 3px #000'); FX.wrap.appendChild(el('div', 'font-size:11px;margin:0 0 2px', 'Scuffle'));
+    var hb = el('div', 'height:8px;border-radius:4px;background:#0009;overflow:hidden'); FX.bar = el('div', 'height:100%;width:100%;background:#ffb347'); hb.appendChild(FX.bar); FX.wrap.appendChild(hb); document.body.appendChild(FX.wrap);
+    FX.ko = el('div', 'position:fixed;inset:0;background:#000;color:#fff;display:none;align-items:center;justify-content:center;text-align:center;opacity:0;transition:opacity .6s;z-index:100000;' + f + 'font-size:20px', 'You blacked out. The thugs ran off.'); document.body.appendChild(FX.ko);
+    var cp = UI.chat = el('div', 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:min(520px,94vw);padding:12px;border-radius:10px;background:rgba(14,16,22,.94);color:#fff;display:none;z-index:100002;' + f);
+    UI.title = el('div', 'font:700 14px ' + FONT + ';color:#ffd36b;margin:0 0 6px'); cp.appendChild(UI.title);
+    UI.log = el('div', 'max-height:150px;overflow:auto;margin:0 0 8px;font-weight:400;line-height:1.35'); cp.appendChild(UI.log);
+    var row = el('div', 'display:flex;gap:6px');
+    UI.input = el('input', f + 'flex:1;padding:8px;border:0;border-radius:6px;background:#2a2e3a;color:#fff'); UI.input.placeholder = 'Say something…'; UI.input.maxLength = 160; UI.input.autocomplete = 'off';
+    var sb = el('button', f + 'padding:8px 14px;border:0;border-radius:6px;background:#2e9e4f;color:#fff;cursor:pointer', 'Send'); var cb = el('button', f + 'padding:8px 12px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer', 'Bye');
+    row.appendChild(UI.input); row.appendChild(sb); row.appendChild(cb); cp.appendChild(row); document.body.appendChild(cp);
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend', 'wheel'].forEach(function (k) { cp.addEventListener(k, stop); });
+    sb.onclick = sendChat; cb.onclick = closeChat;
+    window.addEventListener('keydown', function (e) {
+      if (chatOpen && e.target === UI.input) { e.stopImmediatePropagation(); if (e.key === 'Enter') { e.preventDefault(); sendChat(); } else if (e.key === 'Escape') { e.preventDefault(); closeChat(); } return; }
+      if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { e.stopImmediatePropagation(); return; }
+      if (e.code === 'KeyT' && !e.repeat && !chatOpen && ST.near) { e.preventDefault(); e.stopImmediatePropagation(); openChat(ST.near); }
+    }, true);
+    ['keyup', 'keypress'].forEach(function (k) { window.addEventListener(k, function (e) { if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) e.stopImmediatePropagation(); }, true); });
+    setStatus();
+  }
+  function logLine(who, text, mine) { var d = el('div', 'margin:2px 0;' + (mine ? 'color:#9fd4ff' : 'color:#fff')); var b = el('b', '', who + ': '); d.appendChild(b); d.appendChild(document.createTextNode(text)); UI.log.appendChild(d); UI.log.scrollTop = UI.log.scrollHeight; while (UI.log.children.length > 30) UI.log.removeChild(UI.log.firstChild); }
+  function openChat(n) {
+    if (n.state === 'hit') return;
+    CONV.filter(function (c) { return c.a === n || c.b === n; }).forEach(endConv);
+    chatNpc = n; chatOpen = true; n.busy = true; n.prevState = n.state === 'chat' ? n.prevState : n.state; n.state = 'talk'; n.stateT = 0; n.lookAt = { x: ST.cam[0], z: ST.cam[2] };
+    UI.chat.style.display = 'block'; UI.title.textContent = n.name + ' · ' + n.job; UI.log.textContent = ''; UI.hint.style.display = 'none';
+    if (document.pointerLockElement) document.exitPointerLock();
+    setTimeout(function () { UI.input.focus(); }, 30);
+    if (!n.metPlayer) { n.metPlayer = true; ask(n, '[A stranger walks up to you and wants to chat. Greet them.]', null, 20).then(function (t) { logLine(n.name, t, false); say(n, t, { force: true }); }); }
+  }
+  function sendChat() {
+    var t = UI.input.value.trim(); if (!t || !chatNpc) return; UI.input.value = ''; logLine('You', t, true); var n = chatNpc;
+    n.thinking = true; var tk = el('div', 'margin:2px 0;opacity:.6;font-weight:400', n.name + ' is thinking…'); UI.log.appendChild(tk); UI.log.scrollTop = UI.log.scrollHeight;
+    ask(n, t, null, 20).then(function (r) { if (tk.parentNode) tk.parentNode.removeChild(tk); n.thinking = false; logLine(n.name, r, false); say(n, r, { force: true }); });
+  }
+  function closeChat() {
+    if (!chatOpen) return; chatOpen = false; var n = chatNpc; chatNpc = null; UI.chat.style.display = 'none'; UI.input.blur();
+    if (n && n.state === 'talk') { n.lookAt = null; n.state = n.spot !== null ? 'stand' : 'walk'; n.stateT = 0; n.cool = 20; n.busy = false; }
+    var c = document.querySelector('canvas'); if (c) { try { c.focus(); c.requestPointerLock(); } catch (e) {} }
+  }
+  function interact(dt) {
+    var best = null, bd = 99;
+    if (!chatOpen) for (var i = 0; i < NPCS.length; i++) {
+      var n = NPCS[i]; if (n.hidden || n.crim || n.state === 'hit') continue; var dx = n.x - ST.cam[0], dz = n.z - ST.cam[2], d = Math.hypot(dx, dz);
+      if (d > 4.5) continue; var dot = (dx * ST.fwd[0] + dz * ST.fwd[2]) / (d * Math.hypot(ST.fwd[0], ST.fwd[2]) || 1);
+      if (dot > 0.93 - Math.min(0.2, 0.35 / Math.max(d, 1)) && 1 - dot + d * 0.01 < bd) { best = n; bd = 1 - dot + d * 0.01; }
+    }
+    ST.near = best;
+    var show = !!best && !chatOpen;
+    if (UI.hint) { if (show) { UI.hint.textContent = 'Press T to talk to ' + best.name; UI.hint.style.display = 'block'; } else UI.hint.style.display = 'none'; }
+    if (chatOpen && chatNpc && playerDist(chatNpc) > 9) closeChat();
+  }
+
+  function swing() {
+    if (chatOpen || !active()) return;
+    var cam = ST.cam, f = ST.fwd, hit = null, bt = 99;
+    NPCS.forEach(function (n) {
+      if (n.hidden || n.state === 'hit') return;
+      var px = n.x - cam[0], pz = n.z - cam[2], d = Math.hypot(px, pz); if (d > 3.0) return;
+      var fl = Math.hypot(f[0], f[2]) || 1, dot = (px * f[0] + pz * f[2]) / (d * fl || 1); if (dot < 0.55 && d > 1.0) return;
+      var t = (px * f[0] + (n.y + 1.0 - cam[1]) * f[1] + pz * f[2]); if (t < 0 || t > 3.4) return; var cx_ = cam[0] + f[0] * t - n.x, cz_ = cam[2] + f[2] * t - n.z, cy_ = cam[1] + f[1] * t - (n.y + 0.9);
+      var off = Math.hypot(cx_, cz_);
+      if (off < 0.7 && Math.abs(cy_) < 1.1 && d < bt) { hit = n; bt = d; }
+    });
+    if (hit) hitNpc(hit);
+  }
+  function hitNpc(n) {
+    CONV.filter(function (c) { return c.a === n || c.b === n; }).forEach(endConv);
+    if (chatNpc === n) closeChat();
+    n.hitCount = (n.hitCount || 0) + 1; n.hp -= 34; n.hitT = 0; n.state = 'hit'; n.ko = n.hp <= 0; n.stayDown = n.ko ? 5.5 : 0.9; if (n.hp <= 0 && !n.crim) n.hp = 60;
+    n.mood = 'angry'; n.say = null; n.speaking = null; n.lookAt = null;
+    var dx = n.x - ST.cam[0], dz = n.z - ST.cam[2], l = Math.hypot(dx, dz) || 1; n.x += dx / l * 0.45; n.z += dz / l * 0.45; n.yaw = Math.atan2(-dx, -dz) * 1;
+    n.yaw = Math.atan2(dx, dz) + Math.PI;
+    n.moodT = ST.t + 90; n.busy = true; thud(n);
+    var delay = 650;
+    if (n.crim) { n.busy = false; setTimeout(function () { crimSay(n, n.ko ? 'down' : 'hit'); }, delay); }
+    else setTimeout(function () { ask(n, '', 'hit', 30).then(function (t) { n.busy = false; return say(n, t, { force: true }); }); }, delay);
+  }
+  function active() { var m = API && API.map ? API.map() : ''; return STORE.on !== false && /bigcity|construct13|pinehouse/.test(m || ''); }
+
+  window.addEventListener('mousedown', function (e) { if (e.button === 0 && API && API.crowbarOut && API.crowbarOut() && !(e.target && e.target.closest && e.target.closest('[data-npcui]'))) setTimeout(swing, 180); }, true);
+
+  var prompted = false;
+  function firstRun() {
+    if (prompted || STORE.mode !== 'ask') return; prompted = true;
+    var o = el('div', 'position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font:600 15px ' + FONT);
+    var c = el('div', 'background:#14161c;color:#fff;border-radius:12px;padding:22px 24px;max-width:380px;text-align:center;line-height:1.45');
+    c.appendChild(el('div', 'font:700 20px ' + FONT + ';margin:0 0 8px', 'Wake up the citizens?'));
+    c.appendChild(el('div', 'font-weight:400;margin:0 0 14px', 'Molcity people can think with a small AI that runs on your own computer and talk with real voices. It downloads about 1 GB the first time, then it is saved. You need a computer with WebGPU (recent Chrome or Edge).'));
+    function b(t, bg, fn) { var x = el('button', 'display:block;width:100%;margin:0 0 8px;padding:10px;border:0;border-radius:6px;color:#fff;cursor:pointer;font:600 15px ' + FONT + ';background:' + bg, t); x.onclick = function () { document.body.removeChild(o); fn(); }; c.appendChild(x); }
+    b('Yes, wake them up', '#2e9e4f', function () { STORE.mode = 'ai'; save(); loadBrain(); loadVoices(); });
+    b('Brain only, no voices', '#1b7fe0', function () { STORE.mode = 'ai'; save(); loadBrain(); });
+    b('Not now (basic talking)', '#555', function () { STORE.mode = 'basic'; save(); BR.llm.state = 'off'; BR.tts.state = 'off'; setStatus(); });
+    o.appendChild(c); o.setAttribute('data-npcui', '1'); document.body.appendChild(o);
+    ['mousedown', 'click', 'pointerdown', 'touchstart'].forEach(function (k) { o.addEventListener(k, stop); });
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  var wasActive = false, started = false;
+  function watch() {
+    var a = !!(API && ready && active());
+    if (a && !wasActive) { if (!NPCS.length) build(); NPCS.forEach(function (n) { n.hidden = n.away; }); waveT = 25; PL.hp = 100; PL.out = false; if (STORE.mode === 'ask') setTimeout(firstRun, 3500); else if (STORE.mode === 'ai') { loadBrain(); loadVoices(); if (STORE.mode === 'ai' && !localStorage.getItem('molcity_ai_voice_off')) { } } }
+    if (!a && wasActive) { NPCS.forEach(function (n) { n.hidden = true; if (n.crim) { n.away = true; n.state = 'away'; } n.say = null; n.speaking = null; if (BUB[n.id]) BUB[n.id].style.display = 'none'; }); CONV.slice().forEach(endConv); if (chatOpen) closeChat(); if (UI.hint) UI.hint.style.display = 'none'; if (FX.wrap) FX.wrap.style.display = 'none'; }
+    if (UI.chip && UI.chip.parentNode) UI.chip.parentNode.style.display = a ? 'block' : 'none';
+    wasActive = a;
+  }
+  setInterval(watch, 500);
+
+  document.addEventListener('DOMContentLoaded', function () { buildUI(); });
+  if (document.readyState !== 'loading') buildUI();
+  loadData().then(function () { ready = true; if (STORE.mode === 'basic') { BR.llm.state = 'off'; BR.tts.state = 'off'; setStatus(); } }).catch(function (e) { loadErr = String(e); console.error('NPC data', e); });
+  window.__ggNpc = { wave: function () { waveT = 0; }, pl: PL, draw: draw, state: function () { return { ready: ready, err: loadErr, n: NPCS.length, active: active(), brain: BR.llm.state, voice: BR.tts.state, crowbar: API && API.crowbarOut && API.crowbarOut(), map: API && API.map && API.map() }; }, npcs: NPCS, hit: hitNpc, open: openChat, say: say, ask: ask };
+})();
+
+</script>
+<!-- CITIZENS END -->
 <!-- MP END -->
 </head>
 
