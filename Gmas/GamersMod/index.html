@@ -814,6 +814,36 @@ loader.onload = () => {
   });
 };
 document.body.appendChild(loader);
+
+// swipe-to-scroll: translate a one-finger vertical/horizontal drag on the canvas into
+// synthetic wheel events, so Unity UI ScrollRects (like the spawn panel) scroll on touch.
+// This only adds wheel events; it never calls preventDefault, so existing touch look/move
+// controls keep working exactly as before.
+(function () {
+  var lastX = 0, lastY = 0, active = false;
+  canvas.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { active = false; return; }
+    active = true;
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+  }, { passive: true });
+  canvas.addEventListener('touchmove', function (e) {
+    if (!active || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    var dx = lastX - t.clientX, dy = lastY - t.clientY;
+    lastX = t.clientX; lastY = t.clientY;
+    if (Math.abs(dy) < 1 && Math.abs(dx) < 1) return;
+    try {
+      canvas.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, cancelable: true,
+        clientX: t.clientX, clientY: t.clientY,
+        deltaX: dx * 2, deltaY: dy * 2, deltaMode: 0
+      }));
+    } catch (err) {}
+  }, { passive: true });
+  canvas.addEventListener('touchend', function () { active = false; }, { passive: true });
+  canvas.addEventListener('touchcancel', function () { active = false; }, { passive: true });
+})();
 </script>
 </body>
 </html>
