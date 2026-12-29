@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Principal's Day | Baldi's Basics Plus</title>
+    <link rel="shortcut icon" href="../TemplateData/favicon.ico">
+    <link rel="icon" type="image/png" href="../TemplateData/icon.png">
+    <link rel="apple-touch-icon" href="../TemplateData/icon.png">
+    <link rel="stylesheet" href="../TemplateData/style.css">
+  </head>
+  <body>
+<script>/* overlay */
+// Tiny on-screen log so mod problems are visible on phones (no dev console there).
+(function () {
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:6px;bottom:6px;max-width:92vw;max-height:38vh;overflow:hidden;font:11px/1.35 monospace;color:#9f9;background:rgba(0,0,0,.62);padding:4px 6px;border-radius:4px;z-index:99999;pointer-events:none;white-space:pre-wrap;display:none";
+  const btn = document.createElement("button");
+  btn.textContent = "mod log"; window.__logBtn = btn;
+  btn.style.cssText = "position:fixed;right:6px;top:6px;font:11px sans-serif;z-index:100000;opacity:.7;padding:2px 6px";
+  btn.onclick = () => (box.style.display = box.style.display === "none" ? "block" : "none");
+  const lines = [];
+  const push = (kind, args) => {
+    const parts = [];
+    for (const a of args) {
+      if (typeof a === "string") { if (/^(color|font)\s*:/.test(a)) continue; parts.push(a.replace(/%c/g, "").replace(/\x1b\[[0-9;]*m/g, "")); }
+      else if (a && a.message) parts.push(a.message); else try { parts.push(JSON.stringify(a)); } catch (e) {}
+    }
+    const t = parts.join(" ").trim();
+    if (!/PrincipalsDay|UnityWebModkit|Preloader|Chainloader|PrincipalsDayWeb|mod layer|Mod layer/i.test(t)) return;
+    lines.push((kind === "error" ? "! " : kind === "warn" ? "~ " : "") + t.slice(0, 160));
+    while (lines.length > 14) lines.shift();
+    box.textContent = lines.join("\n");
+    if (kind === "error") box.style.display = "block";
+  };
+  for (const k of ["log", "info", "warn", "error"]) { const o = console[k]; console[k] = function () { try { push(k, [].slice.call(arguments)); } catch (e) {} return o.apply(console, arguments); }; }
+  window.addEventListener("error", (e) => push("error", ["[PrincipalsDay] page error: " + e.message]));
+  document.addEventListener("DOMContentLoaded", () => { document.body.appendChild(box); document.body.appendChild(btn); });
+  if (document.body) { document.body.appendChild(box); document.body.appendChild(btn); }
+})();
+
+</script>
+<div id="pd-splash" style="position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;font:22px/1.5 'Comic Sans MS','Comic Neue',cursive;text-align:center;padding:20px">
+<div style="font-size:34px">The principal's day!</div>
+<div id="pd-warn"></div>
+<label style="font-size:17px"><input id="pd-ot" type="checkbox"> Overtime Mode</label>
+<button id="pd-go" style="font:24px 'Comic Sans MS','Comic Neue',cursive;padding:8px 40px">OK</button>
+</div>
+<script>
+(function(){
+document.getElementById("pd-warn").innerHTML="Did you know?<br>Today is "+["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][new Date().getDay()]+"!<br>That means it's the Principal's Special<br>Day!";
+var box=document.getElementById("pd-ot");
+try{box.checked=localStorage.getItem("pd-overtime")==="1"}catch(e){}
+box.onchange=function(){window.__pdOvertime=box.checked;try{localStorage.setItem("pd-overtime",box.checked?"1":"0")}catch(e){}};
+document.getElementById("pd-go").onclick=function(){document.getElementById("pd-splash").remove();if(window.__pdResume)window.__pdResume()};
+})();
+</script>
+<script src="modkit.js"></script>
+<script src="prep.js"></script>
+<script src="pd.js"></script>
+<script>
+      const loadingText = document.querySelector("#loading-text");
+      let totalBytes = 124510716;
+      let loadedBytes = 0;
+
+      function formatSize(bytes) {
+        if (bytes > 1024 * 1024 * 1024) {
+          return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+        } else if (bytes > 1024 * 1024) {
+          return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+        } else if (bytes > 1024) {
+          return (bytes / 1024).toFixed(2) + " KB";
+        } else {
+          return bytes + " B";
+        }
+      }
+      // At most 3 downloads at once across data + wasm (free hosts throttle/drop many parallel requests).
+      const slots = { free: 3, q: [] };
+      function takeSlot() { return new Promise(res => { if (slots.free > 0) { slots.free--; res(); } else slots.q.push(res); }); }
+      function giveSlot() { const n = slots.q.shift(); if (n) n(); else slots.free++; }
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+      // One attempt at one part. Aborts if no bytes arrive for 12 s (a host that freezes a connection otherwise stalls the page forever).
+      async function fetchPartOnce(url, onBytes) {
+        const ctl = new AbortController();
+        let timer = setTimeout(() => ctl.abort(), 12000);
+        const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 12000); };
+        try {
+          const response = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+          if (!response.ok) throw new Error("Could not download " + url + " (HTTP " + response.status + "). Is the Build folder uploaded next to index.html?");
+          const reader = response.body.getReader();
+          const chunks = []; let got = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bump(); got += value.length; chunks.push(value); onBytes(value.length);
+          }
+          return { blob: new Blob(chunks), got };
+        } finally { clearTimeout(timer); }
+      }
+
+      async function fetchWithProgress(url) {
+        const name = url.split("/").pop();
+        let lastErr;
+        for (let attempt = 1; attempt <= 8; attempt++) {
+          await takeSlot();
+          let thisTry = 0;
+          try {
+            const r = await fetchPartOnce(url, (n) => {
+              thisTry += n; loadedBytes += n;
+              const percent = totalBytes > 0 ? ((loadedBytes / totalBytes) * 100).toFixed(1) : "?";
+              loadingText.textContent = `LOADING... ${formatSize(loadedBytes)} / ${formatSize(totalBytes)} (${percent}%)`;
+            });
+            giveSlot();
+            return r.blob;
+          } catch (e) {
+            giveSlot();
+            loadedBytes -= thisTry;            // that attempt's bytes are discarded, so the counter stays honest
+            lastErr = e;
+            const why = (e && e.name === "AbortError") ? "stalled" : (e && e.message || e);
+            console.warn("[PrincipalsDay] " + name + " attempt " + attempt + " failed: " + why);
+            loadingText.textContent = `LOADING... retrying ${name} (try ${attempt + 1}/8, ${why})`;
+            await sleep(Math.min(1000 * attempt, 5000));
+          }
+        }
+        throw new Error("Could not download " + name + " after 8 tries (" + (lastErr && (lastErr.name === "AbortError" ? "the host stopped sending data" : lastErr.message) || lastErr) + "). The host is cutting the download off.");
+      }
+      async function pool(urls) { return Promise.all(urls.map(fetchWithProgress)); }
+      async function mergeFiles(parts, isData) {
+        const buffers = await pool(parts);
+        const blob = new Blob(buffers);
+        if (isData) {
+          const sig = new TextDecoder().decode(new Uint8Array(await blob.slice(0, 15).arrayBuffer()));
+          if (sig !== "UnityWebData1.0") throw new Error("The game data files are wrong or incomplete (the host sent something else, e.g. an error page). First part size: " + buffers[0].size + " bytes. Expected ~20,866,662.");
+          try {
+            var isPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+            if (/[?&]mod=0/.test(location.search)) throw new Error("mod layer disabled by ?mod=0");
+            window.__uwmNodes = await uwmPrepareNodes(blob);
+            window.PrincipalsDayBoot();
+          } catch (e) {
+            var why = (e && (e.message || e)) + "";
+            if (/off by default|disabled by/.test(why)) console.log("[PrincipalsDay] mod layer off: " + why);
+            else console.error("[PrincipalsDay] mod layer could not start, running vanilla: " + (e && (e.stack || e.message) || e));
+          }
+        }
+        buffers.length = 0;   // let the JS copies go; the Blob keeps the data
+        return URL.createObjectURL(blob);
+      }
+
+      function getParts(prefix, count) {
+        let parts = [];
+        for (let i = 1; i <= count; i++) parts.push(new URL(prefix + i, document.baseURI).href);
+        return parts;
+      }
+      (async () => { try {
+        const dataParts = getParts("../Build/BaldiPlusNew.data.part", 5);
+        const wasmParts = getParts("../Build/BaldiPlusNew.wasm.part", 2);
+        await window.PrincipalsDayReady;
+        const [dataUrl, wasmUrl] = await Promise.all([
+          mergeFiles(dataParts, true),
+          mergeFiles(wasmParts),
+        ]);
+        const textUrl = async (path) => {
+          const r = await fetch(new URL(path, document.baseURI).href, { cache: "no-store" });
+          if (!r.ok) throw new Error("Could not download " + path);
+          return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "text/javascript" }));
+        };
+        const [loaderUrl, frameworkUrl] = await Promise.all([textUrl("../Build/BaldiPlusNew.loader.js"), textUrl("../Build/BaldiPlusNew.framework.js")]);
+        var container = document.querySelector("#unity-container");
+        var canvas = document.querySelector("#unity-canvas");
+        var loadingBar = document.querySelector("#unity-loading-bar");
+        var progressBarFull = document.querySelector(
+          "#unity-progress-bar-full"
+        );
+        var warningBanner = document.querySelector("#unity-warning");
+
+        // Shows a temporary message banner/ribbon for a few seconds, or
+        // a permanent error message on top of the canvas if type=='error'.
+        // If type=='warning', a yellow highlight color is used.
+        // Modify or remove this function to customize the visually presented
+        // way that non-critical warnings and error messages are presented to the
+        // user.
+        function unityShowBanner(msg, type) {}
+
+      var config = {
+        dataUrl: dataUrl,
+        frameworkUrl: frameworkUrl,
+        cacheControl: function () { return "no-store"; },
+        codeUrl: wasmUrl,
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Basically Games",
+        productName: "Baldi's Basics Plus",
+        productVersion: "0.12.2a",
+        showBanner: unityShowBanner,
+        webglContextAttributes: { antialias: false, preserveDrawingBuffer: false, powerPreference: "high-performance" },
+        preRun: [function (m) { window.game = { instance: { Module: m } }; }],
+      };
+
+        // By default Unity keeps WebGL canvas render target size matched with
+        // the DOM size of the canvas element (scaled by window.devicePixelRatio)
+        // Set this to false if you want to decouple this synchronization from
+        // happening inside the engine, and you would instead like to size up
+        // the canvas DOM size and WebGL render target sizes yourself.
+        // config.matchWebGLToCanvasSize = false;
+
+        if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) {
+          // phones kill the tab when memory runs out (looks like a page refresh): render at 1x instead of the phone's 2-3x
+          config.devicePixelRatio = 1;
+          // Mobile device style: fill the whole browser client area with the game canvas:
+          var meta = document.createElement("meta");
+          meta.name = "viewport";
+          meta.content =
+            "width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes";
+          document.getElementsByTagName("head")[0].appendChild(meta);
+        }
+
+        window.__pdQuit = function () { location.reload(); };
+        loadingBar.style.display = "block";
+
+        var script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = () => {
+          // the game sometimes asks for full screen on its own (not right after a click). Safari refuses that with an error, and Unity
+          // shows it as a big "An error occurred" box. Such a request is now skipped quietly; real clicks still go full screen.
+          for (const nm of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen"]) {
+            const orig = Element.prototype[nm]; if (!orig || orig.__ov) continue;
+            const wrapped = function () { try { const ua = navigator.userActivation; if (ua && !ua.isActive) return Promise.resolve(); const r = orig.apply(this, arguments); return r && r.catch ? r.catch(() => {}) : r; } catch (e) { return Promise.resolve(); } };
+            wrapped.__ov = 1; Element.prototype[nm] = wrapped; }
+          createUnityInstance(canvas, config, (progress) => {
+            progressBarFull.style.width = 100 * progress + "%";
+          })
+            .then((unityInstance) => {
+              window.unityInstance = unityInstance;
+              // the 124 MB of downloaded game data is now inside the game: let the browser drop its copies
+              try { URL.revokeObjectURL(dataUrl); URL.revokeObjectURL(wasmUrl); window.__uwmNodes = null; window.__uwmData = null; } catch (e) {}
+              if (window.game) window.game.instance.Module = unityInstance.Module;
+              loadingText.remove();
+              loadingBar.style.display = "none";
+            })
+            .catch((message) => {
+              alert(message);
+            });
+        };
+        document.body.appendChild(script);
+      } catch (e) { loadingText.style.fontSize = "18px"; loadingText.style.color = "#c00"; loadingText.textContent = "ERROR: " + (e && e.message || e); console.error("[PrincipalsDay] " + (e && e.stack || e)); }
+      })();
+    </script>
+<script>/* Touch layer: Unity WebGL (2021) ignores taps on desktop-style builds, so touches are translated into
+   the keyboard/mouse events the game already understands. Only active on touch devices. */
+(function(){
+  var coarse = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /[?&]touch=1/.test(location.search);
+  if (!coarse) return;
+  function cv(){ return document.getElementById('unity-canvas'); }
+  var KEYS = {Enter:[13,'Enter'],Space:[32,' '],Escape:[27,'Escape'],KeyW:[87,'w'],KeyA:[65,'a'],KeyS:[83,'s'],KeyD:[68,'d'],
+              ShiftLeft:[16,'Shift'],Digit1:[49,'1'],Digit2:[50,'2'],Digit3:[51,'3'],KeyE:[69,'e'],KeyM:[77,'m'],KeyQ:[81,'q'],KeyF:[70,'f'],KeyX:[88,'x'],KeyC:[67,'c'],KeyR:[82,'r'],KeyB:[66,'b'],KeyP:[80,'p'],KeyZ:[90,'z'],BracketLeft:[219,'['],BracketRight:[221,']'],KeyG:[71,'g'],KeyV:[86,'v'],KeyT:[84,'t'],Comma:[188,','],Period:[190,'.']};
+  function key(type, code){
+    var k = KEYS[code]; var c = cv(); if(!c) return;
+    var e = new KeyboardEvent(type, {key:k[1], code:code, keyCode:k[0], which:k[0], bubbles:true, cancelable:true});
+    c.dispatchEvent(e);
+  }
+  function mouse(type, x, y, dx, dy, btn){
+    var c = cv(); if(!c) return;
+    c.dispatchEvent(new MouseEvent(type, {clientX:x, clientY:y, movementX:dx||0, movementY:dy||0, button:btn||0,
+                                         buttons:type==='mouseup'?0:1, bubbles:true, cancelable:true, view:window}));
+  }
+  // ---- tap / drag on the game view ----
+  var last = null, moved = 0, tid = null;
+  document.addEventListener('touchstart', function(ev){
+    if (ev.target.closest && ev.target.closest('#ov-pad,#ov-btn,#ov-panel,[data-ov]')) return;
+    var t = ev.changedTouches[0]; if (tid !== null) return;
+    tid = t.identifier; last = {x:t.clientX, y:t.clientY}; moved = 0;
+    mouse('mousemove', t.clientX, t.clientY, 0, 0);
+    mouse('mousedown', t.clientX, t.clientY, 0, 0, 0);
+    key('keydown','Enter');                   // satisfies "PRESS ANY BUTTON"
+    ev.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchmove', function(ev){
+    for (var i=0;i<ev.changedTouches.length;i++){ var t=ev.changedTouches[i]; if(t.identifier!==tid) continue;
+      var dx=t.clientX-last.x, dy=t.clientY-last.y; last={x:t.clientX,y:t.clientY}; moved+=Math.abs(dx)+Math.abs(dy);
+      mouse('mousemove', t.clientX, t.clientY, dx*1.6, dy*1.6); }
+    if (tid!==null) ev.preventDefault();
+  }, {passive:false});
+  function end(ev){
+    for (var i=0;i<ev.changedTouches.length;i++){ var t=ev.changedTouches[i]; if(t.identifier!==tid) continue;
+      mouse('mouseup', t.clientX, t.clientY, 0, 0, 0); key('keyup','Enter'); tid=null; }
+  }
+  document.addEventListener('touchend', end, {passive:false});
+  document.addEventListener('touchcancel', end, {passive:false});
+
+  // ---- on-screen buttons (movement, run, use, esc) ----
+  var css = document.createElement('style');
+  css.textContent = '#ov-pad{position:fixed;left:0;right:0;bottom:0;height:0;z-index:99998;pointer-events:none;font:700 15px sans-serif}'+
+    '#ov-pad .b{position:fixed;width:56px;height:56px;border-radius:12px;background:rgba(0,0,0,.45);color:#fff;border:2px solid rgba(255,255,255,.6);'+
+    'display:flex;align-items:center;justify-content:center;pointer-events:auto;user-select:none;-webkit-user-select:none;touch-action:none}'+
+    '#ov-pad .b.on{background:rgba(255,255,255,.6);color:#000}';
+  document.head.appendChild(css);
+  var pad = document.createElement('div'); pad.id='ov-pad'; pad.setAttribute('data-ov','1');
+  function btn(label, code, left, bottom, extra){
+    var b=document.createElement('div'); b.className='b'; b.textContent=label; b.setAttribute('data-ov','1');
+    b.style.bottom=bottom+'px'; if(left!==null) b.style.left=left+'px'; if(extra) for(var k in extra) b.style.setProperty(k, extra[k]);
+    function down(e){ e.preventDefault(); e.stopPropagation(); b.classList.add('on'); key('keydown',code); }
+    function up(e){ e.preventDefault(); e.stopPropagation(); b.classList.remove('on'); key('keyup',code); }
+    b.addEventListener('touchstart',down,{passive:false}); b.addEventListener('touchend',up,{passive:false}); b.addEventListener('touchcancel',up,{passive:false});
+    pad.appendChild(b); return b;
+  }
+  // ---- joystick (replaces the W/A/S/D buttons): drag the knob, it holds W/A/S/D keys ----
+  (function(){
+    var R=60, base=document.createElement('div'), knob=document.createElement('div');
+    base.setAttribute('data-ov','1'); knob.setAttribute('data-ov','1');
+    base.style.cssText='position:fixed;left:14px;bottom:14px;width:'+(R*2)+'px;height:'+(R*2)+'px;border-radius:50%;background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.55);pointer-events:auto;touch-action:none';
+    knob.style.cssText='position:absolute;left:'+(R-26)+'px;top:'+(R-26)+'px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.65);pointer-events:none';
+    base.appendChild(knob); pad.appendChild(base);
+    var held={KeyW:0,KeyA:0,KeyS:0,KeyD:0}, jid=null;
+    function set(code,on){ if(held[code]===(on?1:0)) return; held[code]=on?1:0; key(on?'keydown':'keyup',code); }
+    function upd(t){
+      var r=base.getBoundingClientRect(), dx=t.clientX-(r.left+R), dy=t.clientY-(r.top+R), d=Math.sqrt(dx*dx+dy*dy)||1, m=Math.min(d,R-10);
+      var kx=dx/d*m, ky=dy/d*m; knob.style.left=(R-26+kx)+'px'; knob.style.top=(R-26+ky)+'px';
+      var dead=14; set('KeyW',dy<-dead); set('KeyS',dy>dead); set('KeyA',dx<-dead); set('KeyD',dx>dead);
+    }
+    function rel(){ jid=null; knob.style.left=(R-26)+'px'; knob.style.top=(R-26)+'px'; for(var k in held) set(k,false); }
+    base.addEventListener('touchstart',function(e){ e.preventDefault(); e.stopPropagation(); if(jid!==null) return; jid=e.changedTouches[0].identifier; upd(e.changedTouches[0]); },{passive:false});
+    base.addEventListener('touchmove',function(e){ e.preventDefault(); e.stopPropagation();
+      for(var i=0;i<e.changedTouches.length;i++) if(e.changedTouches[i].identifier===jid) upd(e.changedTouches[i]); },{passive:false});
+    function en(e){ e.preventDefault(); e.stopPropagation(); for(var i=0;i<e.changedTouches.length;i++) if(e.changedTouches[i].identifier===jid) rel(); }
+    base.addEventListener('touchend',en,{passive:false}); base.addEventListener('touchcancel',en,{passive:false});
+  })();
+  btn('RUN','ShiftLeft',null,132,{right:'6px'}); btn('USE','Enter',null,72,{right:'6px'});
+  btn('ESC','Escape',null,12,{right:'6px'});
+  btn('SPC','Space',null,12,{right:'66px'});
+  btn('LOCK','KeyE',null,192,{right:'6px',width:'86px',background:'rgba(200,30,30,.65)'});
+  btn('MAP','KeyM',null,252,{right:'6px',width:'86px'});   // the mall map (same as M)
+  if (/[?&]build=1/.test(location.search)) [['PLACE','KeyF'],['DEL','KeyX'],['PAINT','KeyC'],['SELECT','KeyV'],['TOOL','KeyT'],['GIZMO -','Comma'],['GIZMO +','Period'],['UNDO','KeyZ'],['MENU','KeyB'],['TEST','KeyP']].forEach(function(b,i){ btn(b[0],b[1],6,150+i*52,{width:'70px',height:'46px',background:'rgba(30,90,30,.6)'}); });   // build mode   // locks the nearest store (same as the E key)
+  document.addEventListener('DOMContentLoaded', function(){ document.body.appendChild(pad); });
+  if (document.body) document.body.appendChild(pad);
+})();
+</script>
+<script>/* first click on the game = "press any button" (desktop) */
+(function(){
+  var done=false;
+  document.addEventListener('mousedown',function(){
+    if(done||!window.unityInstance) return; done=true;
+    var c=document.getElementById('unity-canvas'); if(!c) return;
+    ['keydown','keyup'].forEach(function(t,i){ setTimeout(function(){
+      c.dispatchEvent(new KeyboardEvent(t,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true})); }, i*80); });
+  },true);
+})();
+</script>
+  </body>
+</html>
