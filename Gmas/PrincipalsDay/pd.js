@@ -648,6 +648,7 @@
     18105: function (self, collider) { touched(self, collider); },
     16958: function () { return !opts.god; },
     17064: function () { return !opts.god; },
+    17564: function () { return !opts.god; },
     20064: function (self) {
       endLevel();
       var dancer = u32(self + 0x78);
