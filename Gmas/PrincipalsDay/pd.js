@@ -287,6 +287,9 @@
     level.ec = u32(manager + 0x24);
     var scene = core ? u32(core + 0x18) : 0;
     level.floor = scene ? i32(scene + 0x48) : 0;
+  }
+
+  function hideHappyBaldi() {
     findAll("HappyBaldi").forEach(function (h) {
       var go = call("getGameObject", h);
       if (readString(call("getName", go)).indexOf("(Clone)") >= 0) call("setActive", go, 0);
@@ -435,6 +438,7 @@
     lastTick = performance.now();
     if (captionUntil && lastTick > captionUntil) { caption.style.display = "none"; captionUntil = 0; }
     if (!level || !level.ec) return;
+    if (u32(pm + 0x10) !== level.ec) { level = null; flush(); return; }
     level.pm = pm;
     if (level.death) return deathFrame();
     var dt = call("deltaTime");
@@ -442,6 +446,7 @@
     if (paused !== S.paused) { S.paused = paused; if (actx) actx[paused ? "suspend" : "resume"](); }
     if (paused) return;
     if (!level.him) {
+      hideHappyBaldi();
       spawn();
       placeKnives();
       return;
@@ -574,6 +579,7 @@
     hook("MainGameManager", "BeginPlay", two, function (self) { begin(self.val()); });
     hook("PlayerManager", "Update", two, function (self) { tick(self.val()); });
     hook("MainGameManager", "CollectNotebook", three, function () { if (level) level.books = (level.books || 0) + 1; });
+    hook("MainGameManager", "LoadNextLevel", two, function () { level = null; flush(); });
     hook("BaldiTV", "Speak", three, function () { return false; });
     hook("NPC", "Hear", ["i32", "i32", "i32", "i32", "i32"], function (self, source, position) {
       if (!isHim(self.val())) return true;
