@@ -697,7 +697,7 @@
     for (var i = 0; i < arrLen(all); i++) { var f = call("getFont", arrGet(all, i)); if (f) return pin(f); }
     return 0;
   }
-  function place(tr, x, y, w, h) {
+  function placeRect(tr, x, y, w, h) {
     call("anchorMin", tr, pair(0, 0));
     call("anchorMax", tr, pair(0, 0));
     call("pivot", tr, pair(0.5, 0.5));
@@ -707,12 +707,12 @@
   function box(parent, x, y, w, h, rgba, label, size) {
     var go = newGO(), img = add(go, IMAGE), tr = pin(call("goTransform", go));
     call("setParent", tr, parent, 0);
-    place(tr, x, y, w, h);
+    placeRect(tr, x, y, w, h);
     call("color", img, floats(rgba));
     call("raycastTarget", img, 0);
     var tgo = newGO(), text = add(tgo, TEXT), ttr = pin(call("goTransform", tgo));
     call("setParent", ttr, tr, 0);
-    place(ttr, w / 2, h / 2, w - 6, h);
+    placeRect(ttr, w / 2, h / 2, w - 6, h);
     if (ui.font) call("setFont", text, ui.font);
     call("fontSize", text, size);
     call("align", text, 514);
