@@ -107,7 +107,7 @@
   }
   var lastCall = "";
   function why(e) {
-    if (typeof e !== "number") return String(e && (e.stack || e.message) || e);
+    if (typeof e !== "number") return e && e.message ? e.name + ": " + e.message + " | " + String(e.stack || "").slice(0, 200) : String(e);
     var kind = "game error " + e;
     try {
       var o = u32(e), name = className(o);
@@ -928,6 +928,7 @@
   }
 
   function render() {
+    if (!ui) return;
     dirty = false;
     var list = open ? entries() : [];
     var per = COLS * ROWS, pages = Math.max(1, Math.ceil(list.length / per));
@@ -1036,7 +1037,7 @@
     if (open && note && now >= noteUntil) { note = ""; dirty = true; }
   }
 
-  var menuBroken = false;
+  var menuBroken = false, menuErrors = 0;
   function menuFrame(pm) {
     if (menuBroken) return;
     try {
@@ -1045,12 +1046,18 @@
       if (!ui) { build(); ui.pm = pm; }
       if (ui.W !== call("screenW") || ui.H !== call("screenH")) { setOpen(false); active(ui.root, false); build(); ui.pm = pm; }
       while (clicks.length) { var c = clicks.shift(); press(c[0], c[1]); }
+      if (!ui) return;
       if (level && level.ec) { level.pm = pm; effects(pm, now); }
+      if (!ui) return;
       info(pm, now);
       if (dirty) render();
     } catch (e) {
-      menuBroken = true;
       console.error("[PrincipalsDay] cheat menu: " + why(e));
+      menuBroken = ++menuErrors >= 8;
+      try { if (open) setOpen(false); if (ui) active(ui.root, false); } catch (x) {}
+      ui = null;
+      open = false;
+      clicks = [];
     }
   }
   function menuHide() {
