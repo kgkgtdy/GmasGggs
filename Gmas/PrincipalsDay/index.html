@@ -290,11 +290,22 @@
   function call(name) {
     var args = Array.prototype.slice.call(arguments, 1);
     args.push(0);
+    lastCall = name;
     return table.get(F[name]).apply(null, args);
+  }
+  var lastCall = "";
+  function why(e) {
+    if (typeof e !== "number") return String(e && (e.stack || e.message) || e);
+    var kind = "game error " + e;
+    try {
+      var o = u32(e), name = className(o);
+      if (/^[A-Za-z]*Exception$/.test(name)) kind = name + ": " + readString(u32(o + 12)).slice(0, 160);
+    } catch (x) {}
+    return kind + " (in " + lastCall + ")";
   }
   function tmp() { slot = (slot + 1) % 32; return scratch + slot * 64; }
   function floats(list) { var p = tmp(); for (var i = 0; i < list.length; i++) wf(p + i * 4, list[i]); return p; }
-  function vec(name, self) { var p = tmp(); table.get(F[name])(p, self, 0); return [rf(p), rf(p + 4), rf(p + 8)]; }
+  function vec(name, self) { var p = tmp(); lastCall = name; table.get(F[name])(p, self, 0); return [rf(p), rf(p + 4), rf(p + 8)]; }
   function arrLen(a) { return a ? u32(a + 12) : 0; }
   function arrGet(a, i) { return u32(a + 16 + i * 4); }
   function arrSet(a, i, v) { w32(a + 16 + i * 4, v); }
@@ -527,7 +538,7 @@
   }
 
   function spawnOne(prefab, room) {
-    var ec = level.ec, cell = call("safeCell", room), pos = tmp();
+    var ec = level.ec, cell = safeCellNear(room), pos = tmp();
     w32(pos, u32(cell + 0x0c)); w32(pos + 4, u32(cell + 0x10));
     var npc = call("spawnNPC", ec, prefab, pos);
     var h = {
@@ -560,8 +571,28 @@
   function sendBaldiHome(now) {
     if (now - (level.homeAt || 0) < 700) return;
     level.homeAt = now;
-    alive("HappyBaldi").forEach(function (b) { call("setActive", call("getGameObject", b), 0); });
-    characters().forEach(function (c) { if (className(c) === "Baldi") call("despawn", c); });
+    attempt("hide Baldi", function () { alive("HappyBaldi").forEach(function (b) { call("setActive", call("getGameObject", b), 0); }); });
+    attempt("remove Baldi", function () { characters().forEach(function (c) { if (className(c) === "Baldi") call("despawn", c); }); });
+  }
+
+  var failed = {};
+  function attempt(label, fn) {
+    try { fn(); } catch (e) {
+      if (!failed[label]) { failed[label] = 1; console.error("[PrincipalsDay] " + label + ": " + why(e)); }
+    }
+  }
+
+  function safeCellNear(room) {
+    var ec = level.ec, rooms = u32(ec + 0x70), list = [room, u32(ec + 0xec)], last = null;
+    for (var i = 0; i < listLen(rooms); i++) list.push(listGet(rooms, i));
+    for (var k = 0; k < list.length; k++) {
+      if (!list[k]) continue;
+      try {
+        var cell = call("safeCell", list[k]);
+        if (cell) return cell;
+      } catch (e) { last = e; }
+    }
+    throw last || new Error("no safe cell on this floor");
   }
 
   function trySpawn(now) {
@@ -572,9 +603,9 @@
       spawn();
       level.spawned = true;
     } catch (e) {
-      var why = String(e && e.message || e).slice(0, 90);
-      console.error("[PrincipalsDay] principal did not spawn: " + (e && (e.stack || e.message) || e));
-      say("Principal did not spawn: " + why, "#ff6666", 8000);
+      var text = why(e);
+      console.error("[PrincipalsDay] principal did not spawn: " + text);
+      say("Principal did not spawn: " + text.slice(0, 120), "#ff6666", 8000);
       if (level.hims.length || level.tries >= 3) level.spawned = true;
     }
   }
@@ -1181,7 +1212,7 @@
       if (dirty) render();
     } catch (e) {
       menuBroken = true;
-      console.error("[PrincipalsDay] cheat menu: " + (e && (e.stack || e.message) || e));
+      console.error("[PrincipalsDay] cheat menu: " + why(e));
     }
   }
   function menuHide() {
@@ -1268,7 +1299,7 @@
         if (!scratch) scratch = M._malloc(32 * 64);
         return fn.apply(null, arguments);
       } catch (e) {
-        if (!broken[id]) { broken[id] = 1; console.error("[PrincipalsDay] hook " + id + ": " + (e && (e.stack || e.message) || e)); }
+        if (!broken[id]) { broken[id] = 1; console.error("[PrincipalsDay] hook " + id + ": " + why(e)); }
       }
     };
   }
