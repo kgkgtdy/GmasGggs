@@ -243,21 +243,7 @@
 
   var caption = document.createElement("div");
   caption.style.cssText = "position:fixed;left:50%;bottom:13%;transform:translateX(-50%);padding:5px 14px;background:rgba(0,0,0,.72);font:22px 'Comic Sans MS','Comic Neue',cursive;color:#fff;z-index:50;pointer-events:none;display:none;white-space:nowrap";
-  var godButton = document.createElement("button");
-  godButton.style.cssText = "position:fixed;right:6px;top:32px;font:13px 'Comic Sans MS','Comic Neue',cursive;z-index:100000;opacity:.8;padding:4px 8px";
-  function showGod() { godButton.textContent = "God mode: " + (opts.god ? "on" : "off"); }
-  godButton.onclick = function () {
-    opts.god = !opts.god;
-    try { localStorage.setItem("pd-god", opts.god ? "1" : "0"); } catch (e) {}
-    var box = document.getElementById("pd-god");
-    if (box) box.checked = opts.god;
-    showGod();
-    godButton.blur();
-  };
-  window.__pdShowGod = showGod;
-  showGod();
-  document.body.appendChild(caption);
-  document.body.appendChild(godButton);
+  window.__pdShowGod = function () { dirty = true; };
   var captionUntil = 0;
   function say(text, color, ms) {
     caption.textContent = text;
@@ -511,12 +497,13 @@
 
   function endLevel() {
     level = null;
+    menuHide();
     flush();
     caption.style.display = "none";
   }
 
   function begin(manager) {
-    level = { ec: u32(manager + 0x24), pm: 0, hims: [], books: 0, spawned: false, death: null, music: null, musicTimer: 0 };
+    level = { manager: manager, ec: u32(manager + 0x24), pm: 0, hims: [], books: 0, spawned: false, death: null, music: null, musicTimer: 0 };
     var scene = core ? u32(core + 0x18) : 0;
     level.floor = scene ? i32(scene + 0x48) : 0;
   }
@@ -747,6 +734,7 @@
     lastTick = performance.now();
     if (captionUntil && lastTick > captionUntil) { caption.style.display = "none"; captionUntil = 0; }
     godFrame(pm);
+    menuFrame(pm);
     if (!level || !level.ec) return;
     if (u32(pm + 0x10) !== level.ec) { endLevel(); return; }
     level.pm = pm;
@@ -808,6 +796,382 @@
 
   var notHim = function (p) { return !himFor(p); };
   var stateNotHim = function (self) { return !himFor(u32(self + 0x14)); };
+  var FM = {
+    goCtor: 48721, addComponent: 48715, renderMode: 57353, sortingOrder: 57365,
+    anchorMin: 48956, anchorMax: 48958, anchored: 48960, sizeDelta: 48962, pivot: 48964, setParent: 48998, goTransform: 5681,
+    color: 57604, raycastTarget: 57606, setText: 82677, fontSize: 82719, align: 82737, getFont: 82682, setFont: 82683, wrap: 82751,
+    screenW: 47609, screenH: 47610, activeIn: 10970, setTimeScale: 48924, getTimeScale: 48923, localScale: 48993,
+    despawn: 19893, setFrozen: 18122, teleport: 18146, clicked: 19849, collected: 19844,
+    doorUnlock: 17813, standardUnlock: 20547, swingUnlock: 20782, stopEvents: 18311, volume: 47113, nextLevel: 19266
+  };
+  for (var fk in FM) F[fk] = FM[fk];
+
+  var cheat = { speed: 1, size: 1, gspeed: 1, vol: 1, on: {} };
+  try { var kept = JSON.parse(localStorage.getItem("pd-cheats") || "null"); if (kept) { for (var ck in kept) cheat[ck] = kept[ck]; } } catch (e) {}
+  function keep() { try { localStorage.setItem("pd-cheats", JSON.stringify(cheat)); } catch (e) {} }
+
+  var ui = null, open = false, tab = 0, page = 0, clicks = [], dirty = true, note = "", noteUntil = 0;
+  var TABS = ["Player", "Characters", "World", "Items", "Spawn", "Info"];
+  var COLS = 2, ROWS = 7, lists = {}, collectQueue = [], collectAt = 0, walkBase = null, oldScale = 1, frames = 0, fps = 0, fpsAt = 0, effectAt = 0, hearAt = 0, followAt = 0, sizedOn = false, wasFrozen = false;
+
+  var types = {};
+  function engineType(full) { if (!types[full]) types[full] = pin(call("getType", makeString(full))); return types[full]; }
+  var GO = "UnityEngine.GameObject, UnityEngine.CoreModule", CANVAS = "UnityEngine.Canvas, UnityEngine.UIModule", IMAGE = "UnityEngine.UI.Image, UnityEngine.UI", TEXT = "TMPro.TextMeshProUGUI, Unity.TextMeshPro";
+  function newGO() { var go = pin(call("newObject", engineType(GO))); call("goCtor", go); return go; }
+  function add(go, type) { return pin(call("addComponent", go, engineType(type))); }
+  function active(go, on) { call("setActive", go, on ? 1 : 0); }
+  function pair(a, b) { return floats([a, b]); }
+  function raw(t) {
+    var p = M._malloc(t.length + 1);
+    for (var i = 0; i < t.length; i++) M.HEAPU8[p + i] = t.charCodeAt(i) & 127;
+    M.HEAPU8[p + t.length] = 0;
+    var s = call("ansi", p);
+    M._free(p);
+    return s;
+  }
+  function gameFont() {
+    var all = call("findAll", engineType(TEXT));
+    for (var i = 0; i < arrLen(all); i++) { var f = call("getFont", arrGet(all, i)); if (f) return pin(f); }
+    return 0;
+  }
+  function place(tr, x, y, w, h) {
+    call("anchorMin", tr, pair(0, 0));
+    call("anchorMax", tr, pair(0, 0));
+    call("pivot", tr, pair(0.5, 0.5));
+    call("sizeDelta", tr, pair(w, h));
+    call("anchored", tr, pair(x, y));
+  }
+  function box(parent, x, y, w, h, rgba, label, size) {
+    var go = newGO(), img = add(go, IMAGE), tr = pin(call("goTransform", go));
+    call("setParent", tr, parent, 0);
+    place(tr, x, y, w, h);
+    call("color", img, floats(rgba));
+    call("raycastTarget", img, 0);
+    var tgo = newGO(), text = add(tgo, TEXT), ttr = pin(call("goTransform", tgo));
+    call("setParent", ttr, tr, 0);
+    place(ttr, w / 2, h / 2, w - 6, h);
+    if (ui.font) call("setFont", text, ui.font);
+    call("fontSize", text, size);
+    call("align", text, 514);
+    call("wrap", text, 0);
+    call("raycastTarget", text, 0);
+    call("color", text, floats([1, 1, 1, 1]));
+    call("setText", text, raw(label));
+    return { go: go, img: img, text: text, tr: tr, label: label, x: x, y: y, w: w, h: h, fn: null, shown: true };
+  }
+  function paintBox(b, label, rgba) {
+    if (b.label !== label) { b.label = label; call("setText", b.text, raw(label)); }
+    call("color", b.img, floats(rgba));
+  }
+  function show(b, on) { if (b.shown !== on) { b.shown = on; active(b.go, on); } }
+
+  var DARK = [0.05, 0.05, 0.08, 0.9], OFF = [0.18, 0.18, 0.24, 1], ON = [0.18, 0.62, 0.25, 1], ACCENT = [0.55, 0.2, 0.7, 1];
+
+  function build() {
+    var W = call("screenW"), H = call("screenH");
+    var root = newGO(), canvas = add(root, CANVAS);
+    call("renderMode", canvas, 0);
+    call("sortingOrder", canvas, 30000);
+    var tr = pin(call("goTransform", root));
+    ui = { W: W, H: H, root: root, font: gameFont(), slots: [], tabs: [] };
+    var bw = Math.max(90, W * 0.11), bh = Math.max(30, H * 0.07);
+    ui.button = box(tr, W - bw / 2 - 8, H - bh / 2 - 70, bw, bh, ACCENT, "CHEATS", bh * 0.5);
+    ui.back = box(tr, W / 2, H / 2, W * 0.94, H * 0.92, DARK, "", 10);
+    var pw = W * 0.9, left = (W - pw) / 2, rh = H * 0.082, top = H * 0.9;
+    ui.title = box(tr, W / 2, top, pw, rh * 0.8, ACCENT, "Principal's Day cheats", rh * 0.42);
+    var tw = pw / TABS.length;
+    TABS.forEach(function (name, i) {
+      var t = box(tr, left + tw * (i + 0.5), top - rh, tw - 4, rh * 0.85, OFF, name, Math.min(rh * 0.38, tw * 0.17));
+      t.fn = function () { tab = i; page = 0; lists = {}; };
+      ui.tabs.push(t);
+    });
+    var cw = pw / COLS;
+    for (var i = 0; i < COLS * ROWS; i++) {
+      var col = i % COLS, row = Math.floor(i / COLS);
+      ui.slots.push(box(tr, left + cw * (col + 0.5), top - rh * (row + 2.05), cw - 6, rh * 0.9, OFF, "-", Math.min(rh * 0.42, cw * 0.065)));
+    }
+    var low = top - rh * (ROWS + 2.15);
+    ui.prev = box(tr, left + pw * 0.1, low, pw * 0.18, rh * 0.85, OFF, "< Back", rh * 0.4);
+    ui.prev.fn = function () { page--; };
+    ui.pageText = box(tr, left + pw * 0.3, low, pw * 0.18, rh * 0.85, DARK, "1/1", rh * 0.4);
+    ui.next = box(tr, left + pw * 0.5, low, pw * 0.18, rh * 0.85, OFF, "Next >", rh * 0.4);
+    ui.next.fn = function () { page++; };
+    ui.close = box(tr, left + pw * 0.82, low, pw * 0.3, rh * 0.85, [0.75, 0.2, 0.2, 1], "Close", rh * 0.42);
+    ui.close.fn = function () { setOpen(false); };
+    ui.info = box(tr, W * 0.2, H * 0.62, W * 0.38, H * 0.06, [0, 0, 0, 0.55], "", H * 0.028);
+    show(ui.info, false);
+    dirty = true;
+  }
+
+  function tell(text) { note = text; noteUntil = performance.now() + 2500; dirty = true; }
+
+  function setOpen(on) {
+    if (on === open) return;
+    open = on;
+    dirty = true;
+    lists = {};
+    if (on) {
+      oldScale = call("getTimeScale") || 1;
+      call("setTimeScale", 0);
+      try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+    } else call("setTimeScale", cheat.gspeed !== 1 ? cheat.gspeed : oldScale);
+  }
+
+  function alive(name) {
+    return findAll(name).filter(function (o) { return call("activeIn", call("getGameObject", o)) & 1; });
+  }
+  function playerParts() {
+    var pm = level && level.pm;
+    if (!pm) return null;
+    var mv = u32(pm + 0x18);
+    return { pm: pm, mv: mv, entity: u32(mv + 0x14), pos: positionOf(pm) };
+  }
+  function goTo(name, words) {
+    var p = playerParts(), found = alive(name);
+    if (name === "Notebook") found = found.filter(function (n) { return !(call("collected", n) & 1); });
+    if (!p || !found.length) return tell("No " + words + " found");
+    var best = null, spot = null;
+    found.forEach(function (o) { var at = positionOf(o), d = dist(at, p.pos); if (best === null || d < best) { best = d; spot = at; } });
+    call("teleport", p.entity, floats([spot[0], p.pos[1], spot[2]]));
+    setOpen(false);
+  }
+  function characters() { return alive("NPC"); }
+  function despawn(onlyBaldi) {
+    var n = 0;
+    characters().forEach(function (c) {
+      if (onlyBaldi && className(c) !== "Baldi") return;
+      if (level) level.hims = level.hims.filter(function (h) { return h.npc !== c; });
+      call("despawn", c);
+      n++;
+    });
+    tell("Despawned " + n);
+  }
+  function unlockAll() {
+    var n = 0;
+    alive("Door").forEach(function (d) {
+      var kind = className(d);
+      call(kind === "StandardDoor" ? "standardUnlock" : kind === "SwingDoor" ? "swingUnlock" : "doorUnlock", d);
+      n++;
+    });
+    tell("Unlocked " + n + " doors");
+  }
+  function collectAll() {
+    collectQueue = alive("Notebook").filter(function (n) { return !(call("collected", n) & 1); });
+    var n = collectQueue.length;
+    setOpen(false);
+    say(n ? "Collecting " + n + " notebooks" : "No notebooks left", "#fff", 2000);
+  }
+  function step(value, list) { return list[(list.indexOf(value) + 1) % list.length]; }
+
+  function toggle(id, label) {
+    return { label: label + (cheat.on[id] ? ": ON" : ": off"), on: !!cheat.on[id], run: function () { cheat.on[id] = !cheat.on[id]; keep(); } };
+  }
+  function button(label, run) { return { label: label, on: false, run: run }; }
+  function cycle(key, label, values, after) {
+    return { label: label + ": " + cheat[key] + "x", on: cheat[key] !== 1, run: function () { cheat[key] = step(cheat[key], values); keep(); if (after) after(cheat[key]); } };
+  }
+  function godItem() {
+    return { label: "God mode" + (opts.god ? ": ON" : ": off"), on: opts.god, run: function () { opts.god = !opts.god; try { localStorage.setItem("pd-god", opts.god ? "1" : "0"); } catch (e) {} } };
+  }
+
+  function itemList() {
+    if (lists.items) return lists.items;
+    var seen = {};
+    lists.items = [];
+    findAll("ItemObject").forEach(function (item) {
+      var name = readString(call("getName", item)) || "Item";
+      if (seen[name]) return;
+      seen[name] = 1;
+      lists.items.push(button(name.slice(0, 28), function () {
+        var manager = alive("ItemManager")[0];
+        if (!manager) return tell("No inventory yet");
+        call("setItem", manager, item, i32(manager + 0x30));
+        tell("Gave " + name);
+      }));
+    });
+    return lists.items;
+  }
+  function spawnList() {
+    if (lists.spawn) return lists.spawn;
+    var seen = {};
+    lists.spawn = [];
+    findAll("NPC").forEach(function (prefab) {
+      var name = readString(call("getName", call("getGameObject", prefab)));
+      if (name.indexOf("(Clone)") >= 0 || (call("activeIn", call("getGameObject", prefab)) & 1) || seen[name]) return;
+      seen[name] = 1;
+      lists.spawn.push(button("Spawn " + name.slice(0, 22), function () {
+        if (!level || !level.ec) return tell("No floor yet");
+        var room = pickRoom(level.ec, function () { return true; }, function () { return true; });
+        var cell = call("safeCell", room), pos = tmp();
+        w32(pos, u32(cell + 0x0c)); w32(pos + 4, u32(cell + 0x10));
+        call("spawnNPC", level.ec, prefab, pos);
+        tell("Spawned " + name);
+      }));
+    });
+    return lists.spawn;
+  }
+
+  function entries() {
+    if (tab === 0) return [
+      godItem(), cycle("speed", "Speed", [1, 1.5, 2, 3, 4, 5]), toggle("run", "Always run"), toggle("stam", "Infinite stamina"),
+      toggle("nodet", "No detention"), toggle("mirror", "Mirror world"),
+      button("Teleport to notebook", function () { goTo("Notebook", "notebooks"); }),
+      button("Teleport to elevator", function () { goTo("Elevator", "elevator"); })
+    ];
+    if (tab === 1) return [
+      godItem(), toggle("freeze", "Freeze everyone"), toggle("follow", "Everyone follows you"), toggle("hear", "Baldi always knows"),
+      cycle("size", "Size", [1, 1.5, 2, 3, 0.5]),
+      button("Despawn Baldi", function () { despawn(true); }),
+      button("Despawn ALL", function () { despawn(false); })
+    ];
+    if (tab === 2) return [
+      button("Collect every notebook", collectAll),
+      button("Unlock all doors", unlockAll),
+      button("Stop events", function () { if (level && level.ec) { call("stopEvents", level.ec); tell("Events stopped"); } }),
+      button("Instant win (next floor)", function () { if (!level || !level.manager) return tell("No floor yet"); var m = level.manager; setOpen(false); call("nextLevel", m); }),
+      cycle("gspeed", "Game speed", [1, 1.5, 2, 3, 0.5]),
+      cycle("vol", "Game volume", [1, 0.5, 0.25, 0], function (v) { call("volume", v); }),
+      button("SAFE MODE: all cheats off", function () { cheat.on = {}; cheat.speed = cheat.size = cheat.gspeed = cheat.vol = 1; opts.god = false; try { localStorage.setItem("pd-god", "0"); } catch (e) {} call("volume", 1); keep(); tell("Every cheat is off"); })
+    ];
+    if (tab === 3) return itemList();
+    if (tab === 4) return spawnList();
+    return [toggle("fps", "FPS"), toggle("coords", "Coordinates"), toggle("nbs", "Notebooks left"), toggle("bdist", "Baldi distance")];
+  }
+
+  function render() {
+    dirty = false;
+    var list = open ? entries() : [];
+    var per = COLS * ROWS, pages = Math.max(1, Math.ceil(list.length / per));
+    page = (page % pages + pages) % pages;
+    [ui.back, ui.title, ui.prev, ui.pageText, ui.next, ui.close].concat(ui.tabs).forEach(function (b) { show(b, open); });
+    show(ui.button, !open);
+    ui.slots.forEach(function (slotBox, i) {
+      var item = list[page * per + i];
+      show(slotBox, !!item);
+      slotBox.fn = item ? item.run : null;
+      if (item) paintBox(slotBox, item.label, item.on ? ON : OFF);
+    });
+    if (!open) return;
+    ui.tabs.forEach(function (t, i) { paintBox(t, TABS[i], i === tab ? ON : OFF); });
+    paintBox(ui.title, note && performance.now() < noteUntil ? note : "Principal's Day cheats", ACCENT);
+    paintBox(ui.pageText, (page + 1) + "/" + pages, DARK);
+  }
+
+  function press(x, y) {
+    if (!ui) return;
+    var all = open ? ui.slots.concat(ui.tabs, [ui.prev, ui.next, ui.close]) : [ui.button];
+    for (var i = 0; i < all.length; i++) {
+      var b = all[i];
+      if (b.shown && Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2) {
+        if (b === ui.button) setOpen(true); else if (b.fn) b.fn();
+        dirty = true;
+        return;
+      }
+    }
+  }
+
+  function effects(pm, now) {
+    var mv = u32(pm + 0x18);
+    if (mv) {
+      if (!walkBase || walkBase.mv !== mv) walkBase = { mv: mv, walk: rf(mv + 0x70), run: rf(mv + 0x74), dirty: false };
+      if (cheat.speed !== 1 || cheat.on.run) {
+        wf(mv + 0x70, (cheat.on.run ? walkBase.run : walkBase.walk) * cheat.speed);
+        wf(mv + 0x74, walkBase.run * cheat.speed);
+        walkBase.dirty = true;
+      } else if (walkBase.dirty) { wf(mv + 0x70, walkBase.walk); wf(mv + 0x74, walkBase.run); walkBase.dirty = false; }
+      if (cheat.on.stam) wf(mv + 0x78, rf(mv + 0x84));
+    }
+    var canvas = document.getElementById("unity-canvas"), flip = cheat.on.mirror && !open ? "scaleX(-1)" : "";
+    if (canvas && canvas.style.transform !== flip) canvas.style.transform = flip;
+    if (collectQueue.length && now > collectAt) { collectAt = now + 300; var nb = collectQueue.shift(); if ((call("activeIn", call("getGameObject", nb)) & 1) && !(call("collected", nb) & 1)) call("clicked", nb, 0); }
+    if (cheat.gspeed !== 1 && !open) { var ts = call("getTimeScale"); if (ts > 0.01 && Math.abs(ts - cheat.gspeed) > 0.01) call("setTimeScale", cheat.gspeed); }
+    if (now - effectAt < 600) return;
+    effectAt = now;
+    if (cheat.vol !== 1) call("volume", cheat.vol);
+    var frozen = !!cheat.on.freeze;
+    if (frozen || wasFrozen) { characters().forEach(function (c) { call("setFrozen", call("getEntity", c), frozen ? 1 : 0); }); wasFrozen = frozen; }
+    if (cheat.size !== 1 || sizedOn) { sizedOn = cheat.size !== 1; characters().forEach(function (c) { call("localScale", call("getTransform", c), floats([cheat.size, cheat.size, cheat.size])); }); }
+    var follow = cheat.on.follow && now - followAt > 700, hear = cheat.on.hear && now - hearAt > 3000;
+    if (follow || hear) {
+      var you = positionOf(pm);
+      characters().forEach(function (c) { if (follow || className(c) === "Baldi") call("findPath", call("getNavigator", c), floats(you)); });
+      if (follow) followAt = now;
+      if (hear) hearAt = now;
+    }
+  }
+
+  function info(pm, now) {
+    frames++;
+    if (now - fpsAt < 500) return;
+    fps = Math.round(frames * 1000 / (now - fpsAt));
+    frames = 0;
+    fpsAt = now;
+    var parts = [], on = cheat.on;
+    if (on.fps) parts.push("FPS " + fps);
+    if (on.coords) { var p = positionOf(pm); parts.push("X " + p[0].toFixed(0) + " Z " + p[2].toFixed(0)); }
+    if (on.nbs) parts.push("Notebooks left " + alive("Notebook").filter(function (n) { return !(call("collected", n) & 1); }).length);
+    if (on.bdist) { var b = characters().filter(function (c) { return className(c) === "Baldi"; })[0]; if (b) parts.push("Baldi " + Math.round(dist(positionOf(b), positionOf(pm)) / 10) + " tiles"); }
+    show(ui.info, parts.length > 0 && !open);
+    if (parts.length) paintBox(ui.info, parts.join("  "), [0, 0, 0, 0.55]);
+    if (open && note && now >= noteUntil) { note = ""; dirty = true; }
+  }
+
+  var menuBroken = false;
+  function menuFrame(pm) {
+    if (menuBroken) return;
+    try {
+      var now = performance.now();
+      if (ui && ui.pm !== pm) { ui = null; if (open) { open = false; call("setTimeScale", 1); } }
+      if (!ui) { build(); ui.pm = pm; }
+      if (ui.W !== call("screenW") || ui.H !== call("screenH")) { setOpen(false); active(ui.root, false); build(); ui.pm = pm; }
+      while (clicks.length) { var c = clicks.shift(); press(c[0], c[1]); }
+      if (level && level.ec) { level.pm = pm; effects(pm, now); }
+      info(pm, now);
+      if (dirty) render();
+    } catch (e) {
+      menuBroken = true;
+      console.error("[PrincipalsDay] cheat menu: " + (e && (e.stack || e.message) || e));
+    }
+  }
+  function menuHide() {
+    try { if (open) setOpen(false); if (ui) active(ui.root, false); } catch (e) {}
+    ui = null;
+    open = false;
+    collectQueue = [];
+    walkBase = null;
+    wasFrozen = false;
+  }
+
+  function inGame() { return ui && !menuBroken && performance.now() - lastTick < 600; }
+  function spotOf(e) {
+    var canvas = document.getElementById("unity-canvas");
+    if (!canvas) return null;
+    var r = canvas.getBoundingClientRect(), t = e.changedTouches ? e.changedTouches[0] : e;
+    return [(t.clientX - r.left) / r.width * ui.W, (1 - (t.clientY - r.top) / r.height) * ui.H];
+  }
+  var touchedAt = 0, swallowing = false;
+  ["touchstart", "touchmove", "touchend", "touchcancel", "mousedown", "mouseup", "mousemove", "pointerdown", "pointerup", "click", "wheel"].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (!inGame()) return;
+      var spot = type === "wheel" || type === "touchcancel" ? null : spotOf(e);
+      var b = ui.button, onButton = !!spot && Math.abs(spot[0] - b.x) <= b.w / 2 && Math.abs(spot[1] - b.y) <= b.h / 2;
+      var down = type === "touchstart" || type === "mousedown";
+      if (down) swallowing = onButton || open;
+      if (!open && !onButton && !swallowing) return;
+      e.stopImmediatePropagation();
+      if (e.cancelable && type.indexOf("touch") === 0) e.preventDefault();
+      if (!down || !spot) return;
+      if (type === "touchstart") touchedAt = performance.now();
+      else if (performance.now() - touchedAt < 700) return;
+      clicks.push(spot);
+    }, { capture: true, passive: false });
+  });
+  window.addEventListener("keydown", function (e) {
+    if (!inGame()) return;
+    if (e.shiftKey && e.code === "Digit6") { e.preventDefault(); e.stopImmediatePropagation(); clicks.push(open ? [ui.close.x, ui.close.y] : [ui.button.x, ui.button.y]); return; }
+    if (open && e.code === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); clicks.push([ui.close.x, ui.close.y]); }
+  }, true);
+
   var handlers = {
     19076: function (self) { changeFloor(self); },
     17543: function (self) { core = self; },
@@ -828,7 +1192,7 @@
     20220: notHim,
     20221: notHim,
     20222: notHim,
-    20224: function (self) { return !himFor(self) && !opts.god; },
+    20224: function (self) { return !himFor(self) && !opts.god && !cheat.on.nodet; },
     6502: notHim,
     6290: notHim,
     18965: function () { whistle(); },
