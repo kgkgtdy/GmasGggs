@@ -1,22 +1,19 @@
 (function () {
-  var Q = new URLSearchParams(location.search);
-  var OVERTIME = Q.get("overtime") === "1";
-  try { if (localStorage.getItem("pd-overtime") === "1") OVERTIME = true; } catch (e) {}
-
-  function overtime() { return window.__pdOvertime !== undefined ? window.__pdOvertime : OVERTIME; }
-  window.__pdResume = function () { if (actx) actx.resume(); else audio(); };
+  function saved(k) { try { return localStorage.getItem(k) === "1"; } catch (e) { return false; } }
+  var opts = window.__pdOpts = { god: saved("pd-god"), overtime: saved("pd-overtime"), extra: saved("pd-no") };
 
   var F = {
-    instantiate: 12856, getName: 3949, setHideFlags: 16022, destroy: 3056,
+    instantiate: 12856, getName: 3949, setHideFlags: 16022, clone: 89456, newArray: 2473, newObject: 92315, pin: 10142,
     setPixel: 48016, apply: 48022, reinit: 48024, texWidth: 47967, texHeight: 47969,
     spriteCreate: 49080, getPosition: 3442, setPosition: 5683, getForward: 3505, rotate: 49004, lookAt: 49009,
     getTransform: 3441, getGameObject: 3055, setActive: 6310, setSprite: 49050,
-    deltaTime: 3858, setTimeScale: 48924, findAll: 48654, getType: 88566, ansi: 6422,
-    stopMidi: 19596, assignItem: 6508, setItem: 18842,
+    deltaTime: 3858, findAll: 48654, getType: 88566, ansi: 6422,
+    stopMidi: 19596, setItem: 18842, returnToMenu: 17561,
     spawnNPC: 6127, addArrow: 6908, getEntity: 19859, getNavigator: 19856, npcTimeScale: 19864,
     setSpeed: 19767, roomAvoid: 19768, findPath: 19746, hasDestination: 19729, wander: 19755,
-    setHeight: 18137, move: 18133, inSight: 19259, makeNoise: 18289, allCells: 18275, updateLight: 18262,
-    safeCell: 5940, tileTransform: 5859, center: 6121
+    setHeight: 18137, addForce: 5571, newForce: 5570, inSight: 19259, makeNoise: 18289, allCells: 18275, updateLight: 18262,
+    safeCell: 5940, tileTransform: 5859, center: 6121,
+    addTimeScale: 18292, newTimeScale: 20898, raycast: 51497, hitTransform: 51541
   };
 
   var images = ["him", "displeasure", "displeasure2", "displeasureLastChance", "welpYouDoneItNow", "goodbye", "Wall1", "Wall2", "Wall3", "MWall", "MFloor", "MCeiling", "LWall", "LFloor", "LCeiling", "FWall", "FFloor", "poster1", "poster2", "RustyKnife", "RustyKnifeSmall"];
@@ -30,8 +27,7 @@
       img.onload = function () {
         var c = document.createElement("canvas");
         c.width = img.width; c.height = img.height;
-        var g = c.getContext("2d");
-        g.drawImage(img, 0, 0);
+        c.getContext("2d").drawImage(img, 0, 0);
         pixels[n] = c;
         res();
       };
@@ -40,7 +36,7 @@
     });
   }
 
-  var actx = null;
+  var actx = null, paused = false;
   function audio() {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     return actx;
@@ -52,14 +48,28 @@
       .then(function (b) { buffers[n] = b; });
   }
   ["pointerdown", "keydown", "touchstart"].forEach(function (t) {
-    window.addEventListener(t, function () { if (actx && actx.state === "suspended" && !S.paused) actx.resume(); }, true);
+    window.addEventListener(t, function () { if (actx && actx.state === "suspended" && !paused) actx.resume(); }, true);
   });
-
-  var ready = Promise.all(images.map(loadImage).concat(sounds.map(loadSound)));
+  window.__pdResume = function () { if (actx) actx.resume(); else audio(); };
+  window.PrincipalsDayReady = Promise.all(images.map(loadImage).concat(sounds.map(loadSound)));
 
   var caption = document.createElement("div");
   caption.style.cssText = "position:fixed;left:50%;bottom:13%;transform:translateX(-50%);padding:5px 14px;background:rgba(0,0,0,.72);font:22px 'Comic Sans MS','Comic Neue',cursive;color:#fff;z-index:50;pointer-events:none;display:none;white-space:nowrap";
+  var godButton = document.createElement("button");
+  godButton.style.cssText = "position:fixed;right:6px;top:32px;font:13px 'Comic Sans MS','Comic Neue',cursive;z-index:100000;opacity:.8;padding:4px 8px";
+  function showGod() { godButton.textContent = "God mode: " + (opts.god ? "on" : "off"); }
+  godButton.onclick = function () {
+    opts.god = !opts.god;
+    try { localStorage.setItem("pd-god", opts.god ? "1" : "0"); } catch (e) {}
+    var box = document.getElementById("pd-god");
+    if (box) box.checked = opts.god;
+    showGod();
+    godButton.blur();
+  };
+  window.__pdShowGod = showGod;
+  showGod();
   document.body.appendChild(caption);
+  document.body.appendChild(godButton);
   var captionUntil = 0;
   function say(text, color, ms) {
     caption.textContent = text;
@@ -69,28 +79,31 @@
   }
 
   var playing = [];
-  function play(name, opts) {
-    opts = opts || {};
-    if (!buffers[name]) return null;
-    var src = audio().createBufferSource(), gain = audio().createGain();
+  function play(name, o) {
+    o = o || {};
+    if (!buffers[name]) return;
+    var c = audio(), src = c.createBufferSource(), gain = c.createGain();
+    var pan = c.createStereoPanner ? c.createStereoPanner() : null;
     src.buffer = buffers[name];
-    src.loop = !!opts.loop;
+    src.loop = !!o.loop;
     src.connect(gain);
-    gain.connect(audio().destination);
-    var v = { src: src, gain: gain, name: name, flat: !!opts.flat, done: false };
+    if (pan) { gain.connect(pan); pan.connect(c.destination); } else gain.connect(c.destination);
+    var v = { src: src, gain: gain, pan: pan, owner: o.owner || null, done: false };
     src.onended = function () { v.done = true; };
-    gain.gain.value = opts.flat ? 1 : S.volume;
+    if (v.owner) place(v);
     src.start();
     playing.push(v);
-    return v;
   }
-  function flush() {
-    playing.forEach(function (v) { if (!v.flat) { try { v.src.stop(); } catch (e) {} v.done = true; } });
+  function place(v) {
+    v.gain.gain.value = v.owner.volume;
+    if (v.pan) v.pan.pan.value = v.owner.pan;
+  }
+  function flush(owner) {
+    playing.forEach(function (v) { if (!owner || v.owner === owner) { try { v.src.stop(); } catch (e) {} v.done = true; } });
     playing = playing.filter(function (v) { return !v.done; });
   }
-  function voiceBusy() { return playing.some(function (v) { return !v.done && !v.flat; }); }
+  function busy(owner) { return playing.some(function (v) { return !v.done && v.owner === owner; }); }
 
-  var S = { volume: 1, paused: false };
   var M, table, scratch = 0, slot = 0;
   function view() { return new DataView(M.HEAPU8.buffer); }
   function u32(p) { return view().getUint32(p, true); }
@@ -105,42 +118,47 @@
     args.push(0);
     return table.get(F[name]).apply(null, args);
   }
-  function tmp() { slot = (slot + 1) % 32; return scratch + slot * 32; }
+  function tmp() { slot = (slot + 1) % 32; return scratch + slot * 64; }
   function floats(list) { var p = tmp(); for (var i = 0; i < list.length; i++) wf(p + i * 4, list[i]); return p; }
   function vec(name, self) { var p = tmp(); table.get(F[name])(p, self, 0); return [rf(p), rf(p + 4), rf(p + 8)]; }
   function arrLen(a) { return a ? u32(a + 12) : 0; }
   function arrGet(a, i) { return u32(a + 16 + i * 4); }
+  function arrSet(a, i, v) { w32(a + 16 + i * 4, v); }
   function listLen(l) { return l ? u32(l + 12) : 0; }
   function listGet(l, i) { return arrGet(u32(l + 8), i); }
+  function cString(p) { var s = ""; for (var c = p; M.HEAPU8[c]; c++) s += String.fromCharCode(M.HEAPU8[c]); return s; }
+  function className(o) { return o ? cString(u32(u32(o) + 8)) : ""; }
   function readString(s) {
     if (!s) return "";
     var n = u32(s + 8), out = "", v = view();
     for (var i = 0; i < n; i++) out += String.fromCharCode(v.getUint16(s + 12 + i * 2, true));
     return out;
   }
+  function pin(o) { if (o) call("pin", o); return o; }
   function makeString(t) {
     var p = M._malloc(t.length + 1);
     for (var i = 0; i < t.length; i++) M.HEAPU8[p + i] = t.charCodeAt(i) & 255;
     M.HEAPU8[p + t.length] = 0;
     var s = call("ansi", p);
     M._free(p);
-    return s;
+    return pin(s);
   }
-  function findAll(type) {
-    var t = call("getType", makeString(type + ", Assembly-CSharp"));
+  var typeCache = {};
+  function typeOf(name) {
+    if (!typeCache[name]) typeCache[name] = pin(call("getType", makeString(name + ", Assembly-CSharp")));
+    return typeCache[name];
+  }
+  function findAll(name) {
+    var t = typeOf(name);
     if (!t) return [];
     var a = call("findAll", t), out = [];
     for (var i = 0; i < arrLen(a); i++) out.push(arrGet(a, i));
     return out;
   }
-  function clone(o) {
-    var c = call("instantiate", o);
-    call("setHideFlags", c, 61);
-    return c;
-  }
-  function transformOf(c) { return call("getTransform", c); }
-  function positionOf(c) { return vec("getPosition", transformOf(c)); }
-  function dist(a, b) { return Math.hypot(a[0] - b[0], a[2] - b[2]); }
+  function blank(name) { return call("newObject", typeOf(name)); }
+  function duplicate(o) { var c = pin(call("instantiate", o)); call("setHideFlags", c, 61); return c; }
+  function positionOf(component) { return vec("getPosition", call("getTransform", component)); }
+  function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
 
   var made = {};
   function paint(tex, canvas, w, h) {
@@ -150,15 +168,12 @@
     g.imageSmoothingEnabled = false;
     g.drawImage(canvas, 0, 0, w, h);
     var d = g.getImageData(0, 0, w, h).data;
-    var col = M._malloc(16), set = table.get(F.setPixel);
+    var col = M._malloc(16), set = table.get(F.setPixel), v = view();
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
         var o = (y * w + x) * 4;
-        var v = view();
-        v.setFloat32(col, d[o] / 255, true);
-        v.setFloat32(col + 4, d[o + 1] / 255, true);
-        v.setFloat32(col + 8, d[o + 2] / 255, true);
-        v.setFloat32(col + 12, d[o + 3] / 255, true);
+        if (v.buffer !== M.HEAPU8.buffer) v = view();
+        for (var k = 0; k < 4; k++) v.setFloat32(col + k * 4, d[o + k] / 255, true);
         set(tex, x, h - 1 - y, col, 0);
       }
     }
@@ -168,7 +183,7 @@
   var templateTex = 0;
   function wallTexture(n) {
     if (!made[n]) {
-      var t = clone(templateTex);
+      var t = duplicate(templateTex);
       paint(t, pixels[n], call("texWidth", t), call("texHeight", t));
       made[n] = t;
     }
@@ -177,7 +192,7 @@
   function freeTexture(n) {
     var key = "free:" + n;
     if (!made[key]) {
-      var t = clone(templateTex), img = pixels[n];
+      var t = duplicate(templateTex), img = pixels[n];
       call("reinit", t, img.width, img.height, 4, 0);
       paint(t, img, img.width, img.height);
       made[key] = t;
@@ -188,209 +203,251 @@
     var key = "sprite:" + n;
     if (!made[key]) {
       var img = pixels[n];
-      var s = call("spriteCreate", freeTexture(n), floats([0, 0, img.width, img.height]), floats([0.5, 0.5]), ppu);
+      var s = pin(call("spriteCreate", freeTexture(n), floats([0, 0, img.width, img.height]), floats([0.5, 0.5]), ppu));
       call("setHideFlags", s, 61);
       made[key] = s;
     }
     return made[key];
   }
 
+  function grow(array, typeName, extra) {
+    var n = arrLen(array), bigger = call("newArray", typeOf(typeName), n + extra.length);
+    for (var i = 0; i < n; i++) arrSet(bigger, i, arrGet(array, i));
+    for (var j = 0; j < extra.length; j++) arrSet(bigger, n + j, extra[j]);
+    return bigger;
+  }
+  function weightedEntry(like, selection, weight) {
+    var e = call("clone", like);
+    w32(e + 8, selection);
+    w32(e + 12, weight);
+    return e;
+  }
+  function has(array, selection) {
+    for (var i = 0; i < arrLen(array); i++) if (u32(arrGet(array, i) + 8) === selection) return true;
+    return false;
+  }
+
   var knife = 0;
   function makeKnife(template) {
     if (knife) return;
-    var k = clone(template);
+    var k = duplicate(template);
     w32(k + 0x14, sprite("RustyKnifeSmall", 25));
     w32(k + 0x18, sprite("RustyKnife", 50));
     w32(k + 0x20, makeString("Rusty Knife"));
     w32(k + 0x24, makeString("Rusty Knife\ndo not stab the principal"));
+    w32(k + 0x28, 60);
     w32(k + 0x2c, 1000);
     knife = k;
   }
 
-  var level = null, core = 0, endingScene = 0;
-  function freshLevel() {
-    return { ec: 0, pm: 0, him: 0, prefab: 0, state: "", anger: 0, strikes: 0, timer: 0, seen: false, stun: 0, push: null, death: null, musicTimer: 0 };
-  }
-
-  var wallSets = [["Wall1"], ["Wall2"], ["Wall3"]];
+  var core = 0, level = null, decorated = {};
   var typeSets = { 1: ["FFloor", "FWall", null], 2: ["LFloor", "LWall", "LCeiling"], 3: ["MFloor", "MWall", "MCeiling"] };
 
-  function weighted(list, name) {
+  function retexture(list, name) {
     for (var i = 0; i < arrLen(list); i++) w32(arrGet(list, i) + 8, wallTexture(name));
   }
 
   function changeFloor(builder) {
+    endLevel();
     var scene = u32(builder + 0x10), ld = u32(builder + 0x14);
     if (!ld || !scene) return;
     var no = i32(scene + 0x48), type = i32(ld + 0x0c);
     var walls = u32(ld + 0x70);
-    if (arrLen(walls)) templateTex = templateTex || u32(arrGet(walls, 0) + 8);
+    if (arrLen(walls) && !templateTex) templateTex = pin(u32(arrGet(walls, 0) + 8));
     if (!templateTex) return;
-    wf(ld + 0x34, 0); wf(ld + 0x38, 0); wf(ld + 0x3c, 0); wf(ld + 0x40, 1);
-    wf(scene + 0x28, 0); wf(scene + 0x2c, 0); wf(scene + 0x30, 0); wf(scene + 0x34, 1);
+    [ld + 0x34, scene + 0x28].forEach(function (p) { wf(p, 0); wf(p + 4, 0); wf(p + 8, 0); wf(p + 12, 1); });
     w32(ld + 0x100, 7);
-    if (no >= 0 && no < 3) weighted(walls, wallSets[no][0]);
     var light = no === 1 || no === 3 ? [0.49, 0.49, 0.569, 1] : no === 0 ? null : [0.608, 0.451, 0.451, 1];
+    if (no >= 0 && no < 3) retexture(walls, "Wall" + (no + 1));
     if (light) light.forEach(function (c, i) { wf(ld + 0x104 + i * 4, c); });
     var set = typeSets[type];
     if (set) {
-      weighted(u32(ld + 0x74), set[0]);
-      weighted(walls, set[1]);
-      if (set[2]) weighted(u32(ld + 0x78), set[2]);
+      retexture(u32(ld + 0x74), set[0]);
+      retexture(walls, set[1]);
+      if (set[2]) retexture(u32(ld + 0x78), set[2]);
     }
-    var posters = u32(ld + 0x138);
-    var plain = 0;
+
+    var posters = u32(ld + 0x138), plain = 0;
     for (var i = 0; i < arrLen(posters) && !plain; i++) {
       var p = u32(arrGet(posters, i) + 8);
       if (p && !arrLen(u32(p + 0x24)) && !arrLen(u32(p + 0x28))) plain = p;
     }
-    if (plain) {
-      ["poster1", "poster2"].forEach(function (n, k) {
-        if (k >= arrLen(posters)) return;
-        if (!made[n]) { made[n] = clone(plain); w32(made[n] + 0x20, freeTexture(n)); w32(made[n] + 0x10, 0); }
-        var entry = arrGet(posters, k);
-        w32(entry + 8, made[n]);
-        w32(entry + 12, 200);
+    if (plain && !decorated[posters]) {
+      var mine = ["poster1", "poster2"].map(function (n) {
+        if (!made[n]) { made[n] = duplicate(plain); w32(made[n] + 0x20, freeTexture(n)); w32(made[n] + 0x10, 0); }
+        return made[n];
       });
+      if (!has(posters, mine[0])) {
+        var like = arrGet(posters, 0);
+        var bigger = grow(posters, "WeightedPosterObject", mine.map(function (m) { return weightedEntry(like, m, 200); }));
+        w32(ld + 0x138, bigger);
+        decorated[bigger] = 1;
+      }
     }
+
     var potential = u32(ld + 0x144);
     if (arrLen(potential)) {
-      var first = u32(arrGet(potential, 0) + 8);
-      if (first) makeKnife(first);
+      makeKnife(u32(arrGet(potential, 0) + 8));
+      if (!has(potential, knife)) w32(ld + 0x144, grow(potential, "WeightedItemObject", [weightedEntry(arrGet(potential, 0), knife, 20)]));
     }
     var shop = u32(scene + 0x60);
-    if (knife && arrLen(shop)) {
-      var last = arrGet(shop, arrLen(shop) - 1);
-      w32(last + 8, knife);
-      w32(last + 12, 85);
-    }
+    if (knife && arrLen(shop) && !has(shop, knife)) w32(scene + 0x60, grow(shop, "WeightedItemObject", [weightedEntry(arrGet(shop, 0), knife, 85)]));
+
     var forced = u32(ld + 0xb8);
     for (var j = 0; j < arrLen(forced); j++) {
       var sp = arrGet(forced, j);
-      if (!sp) continue;
-      var builderObj = u32(sp + 8), params = u32(sp + 0x0c);
-      if (!builderObj || !params) continue;
-      var klass = u32(builderObj), namePtr = u32(klass + 8), nm = "";
-      for (var c = namePtr; M.HEAPU8[c]; c++) nm += String.fromCharCode(M.HEAPU8[c]);
-      var minMax = u32(params + 0x0c);
-      if (nm === "Structure_StudentSpawner" && arrLen(minMax)) { w32(minMax + 16, 0); w32(minMax + 20, 0); }
+      if (!sp || className(u32(sp + 8)) !== "Structure_StudentSpawner") continue;
+      var params = u32(sp + 0x0c), minMax = params ? u32(params + 0x0c) : 0;
+      if (arrLen(minMax)) { w32(minMax + 16, 0); w32(minMax + 20, 0); }
     }
-    if (!overtime() && no === 2) {
-      if (!endingScene) findAll("SceneObject").forEach(function (o) { if (readString(call("getName", o)) === "PlaceholderEnding") endingScene = o; });
-      if (endingScene) { w32(scene + 0x3c, endingScene); w8(ld + 0x1a4, 1); }
+
+    if (no === 2) {
+      var list = u32(ld + 0x140);
+      if (knife && list) {
+        var n = listLen(list), found = false;
+        for (var f = 0; f < n; f++) if (listGet(list, f) === knife) found = true;
+        if (!found) {
+          var items = u32(list + 8);
+          if (n >= arrLen(items)) { items = grow(items, "ItemObject", [0]); w32(list + 8, items); }
+          arrSet(items, n, knife);
+          w32(list + 12, n + 1);
+          w32(list + 16, i32(list + 16) + 1);
+        }
+      }
+      if (!opts.overtime) {
+        var ending = findAll("SceneObject").filter(function (o) { return readString(call("getName", o)) === "PlaceholderEnding"; })[0];
+        if (ending) { w32(scene + 0x3c, ending); w8(ld + 0x1a4, 1); }
+      }
     }
+  }
+
+  function endLevel() {
     level = null;
+    flush();
+    caption.style.display = "none";
   }
 
   function begin(manager) {
-    level = freshLevel();
-    level.ec = u32(manager + 0x24);
+    level = { ec: u32(manager + 0x24), pm: 0, hims: [], books: 0, spawned: false, death: null, music: null, musicTimer: 0 };
     var scene = core ? u32(core + 0x18) : 0;
     level.floor = scene ? i32(scene + 0x48) : 0;
   }
 
-  function hideHappyBaldi() {
-    findAll("HappyBaldi").forEach(function (h) {
-      var go = call("getGameObject", h);
-      if (readString(call("getName", go)).indexOf("(Clone)") >= 0) call("setActive", go, 0);
-    });
-  }
-
   function findPrefab(ec) {
     var lists = [u32(ec + 0x108), u32(ec + 0x10c)];
-    for (var l = 0; l < lists.length; l++) {
-      for (var i = 0; i < listLen(lists[l]); i++) {
-        var n = listGet(lists[l], i);
-        if (!n) continue;
-        var namePtr = u32(u32(n) + 8), nm = "";
-        for (var c = namePtr; M.HEAPU8[c]; c++) nm += String.fromCharCode(M.HEAPU8[c]);
-        if (nm === "Principal") return n;
-      }
-    }
+    for (var l = 0; l < lists.length; l++)
+      for (var i = 0; i < listLen(lists[l]); i++)
+        if (className(listGet(lists[l], i)) === "Principal") return listGet(lists[l], i);
     var all = findAll("Principal");
     for (var k = 0; k < all.length; k++) if (readString(call("getName", call("getGameObject", all[k]))).indexOf("(Clone)") < 0) return all[k];
     return all.length ? all[0] : 0;
   }
 
-  function spawn() {
-    var ec = level.ec;
-    var prefab = findPrefab(ec);
-    if (!prefab) return;
-    var rooms = u32(ec + 0xe4), room = 0;
-    if (listLen(rooms)) room = listGet(rooms, Math.floor(Math.random() * listLen(rooms)));
-    if (!room) room = u32(ec + 0xec);
-    if (!room) return;
-    var cell = call("safeCell", room);
-    var pos = tmp();
+  function pickRoom(ec, preferred, avoided) {
+    var rooms = u32(ec + 0x70), all = [];
+    for (var i = 0; i < listLen(rooms); i++) all.push(listGet(rooms, i));
+    var pool = all.filter(preferred);
+    if (!pool.length) pool = all.filter(avoided);
+    return pool[Math.floor(Math.random() * pool.length)] || u32(ec + 0xec);
+  }
+
+  function spawnOne(prefab, room) {
+    var ec = level.ec, cell = call("safeCell", room), pos = tmp();
     w32(pos, u32(cell + 0x0c)); w32(pos + 4, u32(cell + 0x10));
-    var him = call("spawnNPC", ec, prefab, pos);
-    level.him = him;
-    var nav = call("getNavigator", him), entity = call("getEntity", him);
+    var npc = call("spawnNPC", ec, prefab, pos);
+    var h = {
+      npc: npc, state: "", look: "him", anger: 0, strikes: 0, timer: 0, stun: 0, repath: 0, lightTimer: 0,
+      zones: {}, volume: 0, pan: 0, speed: (opts.overtime ? 14 : 10)
+    };
+    var nav = call("getNavigator", npc), entity = call("getEntity", npc);
+    h.entity = entity;
+    call("setSpeed", nav, 20);
     call("roomAvoid", nav, 0);
     call("setHeight", entity, 5.8);
     var map = u32(ec + 0xe0);
     if (map) call("addArrow", map, entity, floats([0.0078, 0.09, 0.2588, 1]));
-    wanderState();
+    level.hims.push(h);
+    wanderState(h);
   }
 
-  function normalSpeed() {
-    var books = level.books || 0, s = overtime() ? 14 : 10;
-    return s + books * (level.floor >= 2 ? 3 : 2);
+  function spawn() {
+    var ec = level.ec, prefab = findPrefab(ec);
+    if (!prefab) return;
+    var category = function (r) { return i32(r + 0x10); };
+    var room = pickRoom(ec, function (r) { return category(r) === 3; }, function (r) { return category(r) !== 1; });
+    if (!room) return;
+    spawnOne(prefab, room);
+    if (opts.extra)
+      for (var i = 0; i < 4; i++)
+        spawnOne(prefab, pickRoom(ec, function (r) { return category(r) !== 3; }, function (r) { return category(r) !== 1; }));
+    findAll("HappyBaldi").forEach(function (b) {
+      var go = call("getGameObject", b);
+      if (readString(call("getName", go)).indexOf("(Clone)") >= 0) call("setActive", go, 0);
+    });
   }
-  function setLook(name) {
-    var renderers = u32(level.him + 0x28);
+
+  function himFor(npc) {
+    if (!level) return null;
+    for (var i = 0; i < level.hims.length; i++) if (level.hims[i].npc === npc) return level.hims[i];
+    return null;
+  }
+
+  function setLook(h, name) {
+    h.look = name;
+    var renderers = u32(h.npc + 0x28);
     if (arrLen(renderers)) call("setSprite", arrGet(renderers, 0), sprite(name, 60));
-    level.look = name;
   }
-  function wanderState() {
-    level.state = "wander";
-    level.anger = 0;
-    level.look = level.look || "him";
-    setLook(level.look);
-    flush();
-    play("ambience", { loop: false });
+  function wanderState(h) {
+    h.state = "wander";
+    h.anger = 0;
+    setLook(h, h.look);
+    flush(h);
+    play("ambience", { owner: h });
     say("[Creepy ambience]", "#4a6cff", 2500);
   }
   var strikeLooks = ["displeasure", "displeasure2", "displeasureLastChance"];
-  function displease() {
-    level.strikes++;
-    level.state = "displeased";
-    level.timer = 5;
-    flush();
-    if (level.strikes <= 3) {
-      play("strike" + level.strikes);
+  function displease(h) {
+    h.strikes++;
+    h.state = "displeased";
+    h.timer = 5;
+    flush(h);
+    if (h.strikes <= 3) {
+      play("strike" + h.strikes, { owner: h });
       say("[!!!]", "#5b7bff", 3500);
-      setLook(strikeLooks[level.strikes - 1]);
+      setLook(h, strikeLooks[h.strikes - 1]);
     } else {
-      play("endbell");
+      play("endbell", { owner: h });
       say("[Bell rings]", "#5b7bff", 4000);
-      setLook("welpYouDoneItNow");
-      lights(function () { return [0, 0, 0]; });
-      level.timer = 10;
+      setLook(h, "welpYouDoneItNow");
+      lights(h, function () { return [0, 0, 0]; });
+      h.timer = 10;
     }
   }
-  function goodbye() {
-    level.state = "goodbye";
-    setLook("goodbye");
-    flush();
-    play("goodbyeChase", { loop: true });
+  function goodbye(h) {
+    h.state = "goodbye";
+    setLook(h, "goodbye");
+    flush(h);
+    play("goodbyeChase", { owner: h, loop: true });
     say("[!!!!!]", "#ff3b3b", 3000);
-    level.lightTimer = 0;
+    h.lightTimer = 0;
+    h.zones = {};
   }
   function whistle() {
-    if (!level || !level.him || level.death) return;
-    level.state = "whistle";
-    setLook("goodbye");
-    flush();
-    level.repath = 0;
+    if (!level || level.death) return;
+    level.hims.forEach(function (h) {
+      h.state = "whistle";
+      setLook(h, "goodbye");
+      flush(h);
+      h.repath = 0;
+    });
   }
 
   function eachCell(fn) {
     var list = call("allCells", level.ec);
     for (var i = 0; i < listLen(list); i++) fn(listGet(list, i));
   }
-  function lights(colorFor) {
-    var himPos = positionOf(level.him);
+  function lights(h, colorFor) {
+    var himPos = positionOf(h.npc);
     eachCell(function (cell) {
       var t = call("tileTransform", cell);
       if (!t) return;
@@ -401,212 +458,234 @@
     });
   }
 
-  function gameOver() {
-    var d = level.death = { at: performance.now(), tiles: [], mult: 1 };
+  function gameOver(h) {
+    if (!level || level.death || opts.god || h.stun > 0) return;
+    var files = findAll("PlayerFileManager")[0];
+    var calm = files ? u8(files + 0x53) : 0;
+    var d = level.death = { him: h, time: 6, tiles: [], mult: calm ? 2 : 1, calm: calm };
+    var freeze = blank("TimeScaleModifier");
+    pin(freeze);
+    call("newTimeScale", freeze, 0, 0, 0);
+    call("addTimeScale", level.ec, freeze);
     eachCell(function (cell) {
       var t = call("tileTransform", cell);
       if (t) d.tiles.push({ t: t, a: [Math.random() * 5, Math.random() * 5, Math.random() * 5] });
     });
-    var eye = positionOf(u32(level.pm + 0x20) || level.pm), me = positionOf(level.him);
+    var eye = positionOf(u32(level.pm + 0x20)), me = positionOf(h.npc);
     d.eye = [eye[0], eye[1] + 2, eye[2]];
     d.look = [me[0], me[1] + 2, me[2]];
-    d.last = performance.now();
     if (core) w8(core + 0x80, 1);
-    call("setTimeScale", 0);
     flush();
-    play("caught", { flat: true });
+    play("caught");
     say("GOODBYE", "#ff3b3b", 6000);
   }
-  function deathFrame() {
-    var d = level.death, now = performance.now(), dt = Math.min(0.1, (now - d.last) / 1000);
-    d.last = now;
-    d.mult += dt;
-    var cam = transformOf(u32(level.pm + 0x20));
-    call("setPosition", cam, floats(d.eye));
+
+  function deathFrame(dt) {
+    var d = level.death, cam = call("getTransform", u32(level.pm + 0x20));
     call("lookAt", cam, floats(d.look));
-    var k = d.mult * dt * 60;
-    d.tiles.forEach(function (x) { call("rotate", x.t, floats([x.a[0] * k, x.a[1] * k, x.a[2] * k])); });
-    if (now - d.at > 6000 && !d.quit) {
-      d.quit = true;
-      call("setTimeScale", 1);
-      window.__pdQuit();
+    call("setPosition", cam, floats(d.eye));
+    d.tiles.forEach(function (x) { call("rotate", x.t, floats([x.a[0] * d.mult, x.a[1] * d.mult, x.a[2] * d.mult])); });
+    if (!d.calm) d.mult += dt;
+    d.time -= dt;
+    if (d.time <= 0 && core) {
+      var manager = core;
+      endLevel();
+      call("returnToMenu", manager);
     }
   }
 
-  var lastTick = 0;
-  function tick(pm) {
-    lastTick = performance.now();
-    if (captionUntil && lastTick > captionUntil) { caption.style.display = "none"; captionUntil = 0; }
-    if (!level || !level.ec) return;
-    if (u32(pm + 0x10) !== level.ec) { level = null; flush(); return; }
-    level.pm = pm;
-    if (level.death) return deathFrame();
-    var dt = call("deltaTime");
-    var paused = dt === 0;
-    if (paused !== S.paused) { S.paused = paused; if (actx) actx[paused ? "suspend" : "resume"](); }
-    if (paused) return;
-    if (!level.him) {
-      hideHappyBaldi();
-      spawn();
-      placeKnives();
-      return;
-    }
-    level.musicTimer -= dt;
-    if (level.musicTimer <= 0) {
-      level.musicTimer = 1;
-      if (!level.music) level.music = findAll("MusicManager");
-      level.music.forEach(function (m) { call("stopMidi", m); });
-    }
-    var him = level.him, nav = call("getNavigator", him), scale = call("npcTimeScale", him);
-    var me = positionOf(him), you = positionOf(pm);
-    var looker = u32(him + 0x1c);
+  function hearing(h, me, you) {
+    var d = dist(me, you);
+    h.volume = d <= 10 ? 1 : d >= 800 ? 0 : Math.max(0.04, Math.min(1, 30 / d));
+    var cam = call("getTransform", u32(level.pm + 0x20)), f = vec("getForward", cam);
+    var fl = Math.hypot(f[0], f[2]) || 1, dx = me[0] - you[0], dz = me[2] - you[2], dl = Math.hypot(dx, dz) || 1;
+    h.pan = d < 1 ? 0 : Math.max(-1, Math.min(1, (dx * f[2] - dz * f[0]) / fl / dl));
+    playing.forEach(function (v) { if (v.owner === h) place(v); });
+  }
+
+  function think(h, dt, pm, you) {
+    var npc = h.npc, nav = call("getNavigator", npc), sdt = dt * call("npcTimeScale", npc);
+    var me = positionOf(npc), looker = u32(npc + 0x1c);
     var seen = !!(looker && call("inSight", looker, pm) & 1);
-    var near = dist(me, you);
-    var vol = near <= 10 ? 1 : near >= 800 ? 0 : 10 / near * (1 - (near - 10) / 790);
-    S.volume = Math.max(0.04, Math.min(1, vol * 3));
-    playing.forEach(function (v) { if (!v.flat) v.gain.gain.value = S.volume; });
-    playing = playing.filter(function (v) { return !v.done; });
-    call("setSprite", arrGet(u32(him + 0x28), 0), sprite(level.look, 60));
-    level.repath = (level.repath || 0) - dt;
-    if (level.push) push(dt, call("getEntity", him));
+    hearing(h, me, you);
+    setLook(h, h.look);
+    h.repath -= dt;
     var speed = 0;
-    if (level.state === "wander") {
-      speed = normalSpeed();
-      if (!voiceBusy()) play("ambience");
+    if (h.state === "wander") {
+      speed = h.speed;
+      if (!busy(h)) play("ambience", { owner: h });
       if (!u8(pm + 0x62) && u8(pm + 0x60)) call("makeNoise", level.ec, floats(you), 0);
-      if (seen) level.anger += dt * scale;
-      else if (level.anger > 0) level.anger -= dt * scale;
-      if (level.anger >= 0.3) displease();
-    } else if (level.state === "displeased") {
-      level.timer -= dt * scale;
-      if (level.timer <= 0 && !voiceBusy()) { if (level.strikes <= 3) wanderState(); else goodbye(); }
-    } else if (level.state === "goodbye") {
-      speed = overtime() ? 40 : 30;
-      level.lightTimer -= dt;
-      if (level.lightTimer <= 0) {
-        level.lightTimer = 0.25;
-        lights(function (cell, t, himPos) {
-          var d = dist(himPos, vec("getPosition", t));
-          var zone = d <= 50 ? 2 : d <= 100 ? 1 : 0;
-          level.zones = level.zones || {};
-          if (level.zones[cell] === zone) return null;
-          level.zones[cell] = zone;
+      if (seen) h.anger += sdt;
+      else if (h.anger > 0) h.anger -= sdt;
+      if (h.anger >= 0.3) { displease(h); speed = 0; }
+    } else if (h.state === "displeased") {
+      h.timer -= sdt;
+      if (h.timer <= 0 && !busy(h)) { if (h.strikes <= 3) wanderState(h); else goodbye(h); }
+    } else if (h.state === "goodbye") {
+      speed = opts.overtime ? 40 : 30;
+      h.lightTimer -= dt;
+      if (h.lightTimer <= 0) {
+        h.lightTimer = 0.2;
+        lights(h, function (cell, t, himPos) {
+          var d = dist(himPos, vec("getPosition", t)), zone = d <= 50 ? 2 : d <= 100 ? 1 : 0;
+          if (h.zones[cell] === zone) return null;
+          h.zones[cell] = zone;
           return zone === 2 ? [0.608, 0, 0] : zone === 1 ? [0.49, 0.216, 0.216] : [0.216, 0.216, 0.216];
         });
       }
-      if (seen && level.repath <= 0) { level.repath = 0.2; call("findPath", nav, floats(you)); }
-      if (!voiceBusy()) play("goodbyeChase", { loop: true });
-    } else if (level.state === "whistle") {
+      if (seen && h.repath <= 0) { h.repath = 0.1; call("findPath", nav, floats(you)); }
+      if (!busy(h)) play("goodbyeChase", { owner: h, loop: true });
+    } else if (h.state === "whistle") {
       speed = 60;
-      if (level.repath <= 0) { level.repath = 0.2; call("findPath", nav, floats(you)); }
+      if (h.repath <= 0) { h.repath = 0.1; call("findPath", nav, floats(you)); }
     }
-    if (level.stun > 0) { level.stun -= dt * scale; speed = 0; }
+    if (h.stun > 0) { h.stun -= sdt; speed = 0; }
     call("setSpeed", nav, speed);
-    if (speed > 0 && level.state !== "whistle" && !(call("hasDestination", nav) & 1)) call("wander", nav);
-    if ((level.state === "goodbye" || level.state === "whistle") && near < 4.5 && level.stun <= 0) gameOver();
+    if (speed > 0 && h.state !== "whistle" && !(call("hasDestination", nav) & 1)) call("wander", nav);
+    if ((h.state === "goodbye" || h.state === "whistle") && dist(me, you) < 2.5) gameOver(h);
   }
 
-  function push(dt, entity) {
-    var p = level.push;
-    call("move", entity, floats([p.x * p.v * dt, 0, p.z * p.v * dt]));
-    p.v -= 30 * dt;
-    if (p.v <= 0) level.push = null;
+  var lastTick = 0, wasGod = false;
+  function godFrame(pm) {
+    var movement = u32(pm + 0x18);
+    if (opts.god) {
+      w8(pm + 0x61, 1);
+      if (movement) wf(movement + 0x78, rf(movement + 0x84));
+    } else if (wasGod) w8(pm + 0x61, 0);
+    wasGod = opts.god;
   }
 
-  function placeKnives() {
-    if (!knife || level.knives) return;
-    level.knives = true;
-    var items = u32(level.ec + 0xa4), free = [];
-    for (var i = 0; i < listLen(items); i++) {
-      var p = listGet(items, i);
-      if (p && u32(p + 0x0c) && i32(p + 0x20) <= 0) free.push(p);
+  function tick(pm) {
+    lastTick = performance.now();
+    if (captionUntil && lastTick > captionUntil) { caption.style.display = "none"; captionUntil = 0; }
+    godFrame(pm);
+    if (!level || !level.ec) return;
+    if (u32(pm + 0x10) !== level.ec) { endLevel(); return; }
+    level.pm = pm;
+    var dt = call("deltaTime"), still = dt === 0;
+    if (still !== paused) { paused = still; if (actx) actx[paused ? "suspend" : "resume"](); }
+    if (paused) return;
+    if (level.death) return deathFrame(dt);
+    if (!level.spawned) { level.spawned = true; spawn(); return; }
+    level.musicTimer -= dt;
+    if (level.musicTimer <= 0) {
+      level.musicTimer = 0.5;
+      if (!level.music) level.music = findAll("MusicManager");
+      level.music.forEach(function (m) { call("stopMidi", m); });
     }
-    var want = level.floor === 2 ? 2 : 1;
-    while (want-- > 0 && free.length) {
-      var pick = free.splice(Math.floor(Math.random() * free.length), 1)[0];
-      call("assignItem", pick, knife);
-    }
+    playing = playing.filter(function (v) { return !v.done; });
+    var you = positionOf(pm);
+    for (var i = 0; i < level.hims.length && level && !level.death; i++) think(level.hims[i], dt, pm, you);
+  }
+
+  function collectNotebook() {
+    if (!level) return;
+    var last = core ? i32(core + 0xac) : 0;
+    level.hims.forEach(function (h) { h.speed += last >= 2 ? 3 : 2; });
   }
 
   function useItem(manager) {
     var items = u32(manager + 0x10), slotNo = i32(manager + 0x30);
     if (!knife || !items || arrGet(items, slotNo) !== knife) return true;
-    if (!level || !level.him || level.death) return false;
-    var pm = u32(manager + 0x0c);
-    var cam = transformOf(u32(pm + 0x20));
-    var eye = vec("getPosition", cam), f = vec("getForward", cam), me = positionOf(level.him), you = positionOf(pm);
-    var dx = me[0] - eye[0], dz = me[2] - eye[2], d = Math.hypot(dx, dz) || 1;
-    var facing = (dx * f[0] + dz * f[2]) / d;
-    if (d > 14 || facing < 0.85) return false;
-    var ax = me[0] - you[0], az = me[2] - you[2], al = Math.hypot(ax, az) || 1;
-    level.push = { x: ax / al, z: az / al, v: 50 };
-    level.stun = 10;
-    play("stun", { flat: true });
-    say("[Knife swipe]", "#fff", 2000);
+    if (!level || level.death) return false;
+    var pm = u32(manager + 0x0c), pc = u32(pm + 0x1c);
+    var cam = call("getTransform", u32(pm + 0x20));
+    var eye = vec("getPosition", cam), forward = vec("getForward", cam), hit = M._malloc(96);
+    var struck = null;
+    if (call("raycast", floats(eye), floats(forward), hit, pc ? rf(pc + 0x28) : 10) & 1) {
+      var go = call("getGameObject", call("hitTransform", hit));
+      struck = level.hims.filter(function (h) { return call("getGameObject", h.npc) === go; })[0];
+    }
+    M._free(hit);
+    if (!struck) return false;
+    var me = positionOf(struck.npc), you = positionOf(pm);
+    var dx = me[0] - you[0], dy = me[1] - you[1], dz = me[2] - you[2], len = Math.hypot(dx, dy, dz) || 1;
+    var force = blank("Force");
+    pin(force);
+    call("newForce", force, floats([dx / len, dy / len, dz / len]), 50, -30);
+    call("addForce", struck.entity, force);
+    struck.stun = 10;
+    play("stun");
+    say("*Knife Swipe*", "#fff", 2000);
     call("setItem", manager, u32(manager + 0x14), slotNo);
     return false;
   }
 
+  function touched(entity, collider) {
+    if (!level || !level.pm || level.death) return;
+    var h = level.hims.filter(function (x) { return x.entity === entity; })[0];
+    if (!h || (h.state !== "goodbye" && h.state !== "whistle")) return;
+    if (call("getGameObject", collider) === call("getGameObject", level.pm)) gameOver(h);
+  }
+
+  var notHim = function (p) { return !himFor(p); };
+  var stateNotHim = function (self) { return !himFor(u32(self + 0x14)); };
+  var handlers = {
+    19076: function (self) { changeFloor(self); },
+    17543: function (self) { core = self; },
+    19263: function (self) { begin(self); },
+    20126: function (self) { tick(self); },
+    19270: function () { collectNotebook(); },
+    19266: function () { endLevel(); },
+    17013: function () { return false; },
+    19872: function (self, source, position) {
+      var h = himFor(self);
+      if (!h) return true;
+      if (h.state === "wander" || h.state === "goodbye") call("findPath", call("getNavigator", h.npc), floats([rf(position), rf(position + 4), rf(position + 8)]));
+      return false;
+    },
+    20257: stateNotHim,
+    20258: stateNotHim,
+    20219: notHim,
+    20220: notHim,
+    20221: notHim,
+    20222: notHim,
+    20224: function (self) { return !himFor(self) && !opts.god; },
+    6502: notHim,
+    6290: notHim,
+    18965: function () { whistle(); },
+    18843: function (self) { return useItem(self); },
+    18105: function (self, collider) { touched(self, collider); },
+    16958: function () { return !opts.god; },
+    17064: function () { return !opts.god; },
+    20064: function (self) {
+      endLevel();
+      var dancer = u32(self + 0x78);
+      if (dancer) call("setPosition", call("getTransform", dancer), floats([900, 900, 900]));
+    }
+  };
+
   var broken = {};
-  function guard(label, fn) {
+  function guard(id, fn) {
     return function () {
       try {
         M = window.game.instance.Module;
-        if (!table) table = Object.keys(M.asm).map(function (k) { return M.asm[k]; }).filter(function (v) { return v instanceof WebAssembly.Table; })[0];
-        if (!scratch) scratch = M._malloc(32 * 32);
+        if (!scratch) scratch = M._malloc(32 * 64);
         return fn.apply(null, arguments);
       } catch (e) {
-        if (!broken[label]) { broken[label] = 1; console.error("[PrincipalsDay] " + label + ": " + (e && (e.stack || e.message) || e)); }
+        if (!broken[id]) { broken[id] = 1; console.error("[PrincipalsDay] hook " + id + ": " + (e && (e.stack || e.message) || e)); }
       }
     };
   }
+  Object.keys(handlers).forEach(function (id) { handlers[id] = guard(id, handlers[id]); });
 
-  function isHim(npc) { return level && (level.him && npc === level.him); }
-
-  window.PrincipalsDayBoot = function () {
-    var plugin = window.UnityWebModkit.Runtime.createPlugin({
-      name: "PrincipalsDay", version: "1.0.0",
-      referencedAssemblies: ["Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"]
-    });
-    function hook(type, method, params, fn, returns) {
-      var target = { typeName: type, methodName: method, params: params };
-      if (returns) target.returnType = returns;
-      plugin.hookPrefix(target, guard(type + "." + method, fn));
+  window.PrincipalsDayBoot = function (wasm) {
+    var patched = window.PDPatch.patch(wasm, Object.keys(handlers).map(Number));
+    function installed(result) {
+      var instance = result.instance || result;
+      if (instance.exports && instance.exports["pd_20126"]) table = window.PDPatch.install(instance.exports, patched.hooks, handlers);
+      return result;
     }
-    var two = ["i32", "i32"], three = ["i32", "i32", "i32"], four = ["i32", "i32", "i32", "i32"];
-    hook("LevelGenerator", "StartGenerate", two, function (self) { changeFloor(self.val()); });
-    hook("CoreGameManager", "Update", two, function (self) { core = self.val(); });
-    hook("MainGameManager", "BeginPlay", two, function (self) { begin(self.val()); });
-    hook("PlayerManager", "Update", two, function (self) { tick(self.val()); });
-    hook("MainGameManager", "CollectNotebook", three, function () { if (level) level.books = (level.books || 0) + 1; });
-    hook("MainGameManager", "LoadNextLevel", two, function () { level = null; flush(); });
-    hook("BaldiTV", "Speak", three, function () { return false; });
-    hook("NPC", "Hear", ["i32", "i32", "i32", "i32", "i32"], function (self, source, position) {
-      if (!isHim(self.val())) return true;
-      var p = position.val();
-      if (level.state === "wander" || level.state === "goodbye") call("findPath", call("getNavigator", level.him), floats([rf(p), rf(p + 4), rf(p + 8)]));
-      return false;
-    });
-    hook("Principal_Wandering", "Update", two, function (self) { return !isHim(u32(self.val() + 0x14)); });
-    hook("Principal_Wandering", "PlayerInSight", three, function (self) { return !isHim(u32(self.val() + 0x14)); });
-    hook("Principal", "ObservePlayer", three, function (self) { return !isHim(self.val()); });
-    hook("Principal", "LoseTrackOfPlayer", three, function (self) { return !isHim(self.val()); });
-    hook("Principal", "FacultyDoorHit", four, function (self) { return !isHim(self.val()); });
-    hook("Principal", "KnockOnDoor", four, function (self) { return !isHim(self.val()); });
-    hook("Principal", "SendToDetention", three, function (self) { return !isHim(self.val()); });
-    hook("Principal", "Scold", three, function (self) { return !isHim(self.val()); });
-    hook("Principal", "WhistleReact", three, function (self) { return !isHim(self.val()); });
-    hook("ITM_PrincipalWhistle", "Use", three, function () { whistle(); return true; }, "i32");
-    hook("ItemManager", "UseItem", two, function (self) { return useItem(self.val()); });
-    hook("PlaceholderWinManager", "Initialize", two, function (self) {
-      level = null;
-      flush();
-      var dancer = u32(self.val() + 0x78);
-      if (dancer) call("setPosition", transformOf(dancer), floats([900, 900, 900]));
-    });
-    setInterval(function () {
-      if (actx && lastTick && performance.now() - lastTick > 600 && !S.paused) { S.paused = true; actx.suspend(); }
-    }, 300);
+    var plain = WebAssembly.instantiate;
+    WebAssembly.instantiate = function () { return plain.apply(WebAssembly, arguments).then(installed); };
+    if (WebAssembly.instantiateStreaming) {
+      var streaming = WebAssembly.instantiateStreaming;
+      WebAssembly.instantiateStreaming = function () { return streaming.apply(WebAssembly, arguments).then(installed); };
+    }
+    return patched.bytes;
   };
-  window.PrincipalsDayReady = ready;
+
+  setInterval(function () {
+    if (actx && lastTick && performance.now() - lastTick > 600 && !paused) { paused = true; actx.suspend(); }
+  }, 300);
 })();
