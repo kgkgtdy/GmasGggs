@@ -802,12 +802,13 @@
     color: 57604, raycastTarget: 57606, setText: 82677, fontSize: 82719, align: 82737, getFont: 82682, setFont: 82683, wrap: 82751,
     screenW: 47609, screenH: 47610, activeIn: 10970, setTimeScale: 48924, getTimeScale: 48923, localScale: 48993,
     despawn: 19893, setFrozen: 18122, teleport: 18146, clicked: 19849, collected: 19844,
-    doorUnlock: 17813, standardUnlock: 20547, swingUnlock: 20782, stopEvents: 18311, volume: 47113, nextLevel: 19266
+    doorUnlock: 17813, standardUnlock: 20547, swingUnlock: 20782, stopEvents: 18311, volume: 47113, nextLevel: 19266, colliderEnabled: 51548, syncTransforms: 51527
   };
   for (var fk in FM) F[fk] = FM[fk];
 
   var cheat = { speed: 1, size: 1, gspeed: 1, vol: 1, on: {} };
   try { var kept = JSON.parse(localStorage.getItem("pd-cheats") || "null"); if (kept) { for (var ck in kept) cheat[ck] = kept[ck]; } } catch (e) {}
+  delete cheat.on.noclip;
   function keep() { try { localStorage.setItem("pd-cheats", JSON.stringify(cheat)); } catch (e) {} }
 
   var ui = null, open = false, tab = 0, page = 0, clicks = [], dirty = true, note = "", noteUntil = 0;
@@ -1013,7 +1014,7 @@
 
   function entries() {
     if (tab === 0) return [
-      godItem(), cycle("speed", "Speed", [1, 1.5, 2, 3, 4, 5]), toggle("run", "Always run"), toggle("stam", "Infinite stamina"),
+      godItem(), cycle("speed", "Speed", [1, 1.5, 2, 3, 4, 5]), toggle("noclip", "Noclip"), toggle("run", "Always run"), toggle("stam", "Infinite stamina"),
       toggle("nodet", "No detention"), toggle("mirror", "Mirror world"),
       button("Teleport to notebook", function () { goTo("Notebook", "notebooks"); }),
       button("Teleport to elevator", function () { goTo("Elevator", "elevator"); })
@@ -1070,6 +1071,36 @@
     }
   }
 
+  var held = {}, clip = null;
+  ["keydown", "keyup"].forEach(function (type) {
+    window.addEventListener(type, function (e) { held[e.code] = type === "keydown"; }, true);
+  });
+  window.addEventListener("blur", function () { held = {}; });
+  function noclip(mv) {
+    if (!cheat.on.noclip) {
+      if (clip) { call("colliderEnabled", clip.cc, 1); call("syncTransforms"); clip = null; }
+      return;
+    }
+    var entity = u32(mv + 0x14), cc = u32(mv + 0x10);
+    if (!entity || !cc) return;
+    var tr = call("getTransform", entity), p = vec("getPosition", tr);
+    if (!clip || clip.cc !== cc) clip = { cc: cc, y: p[1], set: null, bad: 0, teleport: false };
+    call("colliderEnabled", cc, 0);
+    if (clip.set && Math.hypot(p[0] - clip.set[0], p[2] - clip.set[2]) > 0.75 && ++clip.bad > 8) clip.teleport = true;
+    var forward = (held.KeyW || held.ArrowUp ? 1 : 0) - (held.KeyS || held.ArrowDown ? 1 : 0);
+    var side = (held.KeyD || held.ArrowRight ? 1 : 0) - (held.KeyA || held.ArrowLeft ? 1 : 0);
+    var up = (held.KeyE || held.Space ? 1 : 0) - (held.KeyQ ? 1 : 0);
+    var look = vec("getForward", tr), flat = Math.hypot(look[0], look[2]) || 1, fx = look[0] / flat, fz = look[2] / flat;
+    var fast = held.ShiftLeft || held.ShiftRight || cheat.on.run;
+    var speed = (walkBase ? (fast ? walkBase.run : walkBase.walk) : 16) * cheat.speed, dt = call("deltaTime");
+    var mx = fx * forward + fz * side, mz = fz * forward - fx * side, length = Math.hypot(mx, mz);
+    if (length > 0) { mx = mx / length * speed * dt; mz = mz / length * speed * dt; }
+    clip.y += up * speed * 0.6 * dt;
+    var to = [p[0] + mx, clip.y, p[2] + mz];
+    if (clip.teleport) call("teleport", entity, floats(to)); else call("setPosition", tr, floats(to));
+    clip.set = to;
+  }
+
   function effects(pm, now) {
     var mv = u32(pm + 0x18);
     if (mv) {
@@ -1080,6 +1111,7 @@
         walkBase.dirty = true;
       } else if (walkBase.dirty) { wf(mv + 0x70, walkBase.walk); wf(mv + 0x74, walkBase.run); walkBase.dirty = false; }
       if (cheat.on.stam) wf(mv + 0x78, rf(mv + 0x84));
+      noclip(mv);
     }
     var canvas = document.getElementById("unity-canvas"), flip = cheat.on.mirror && !open ? "scaleX(-1)" : "";
     if (canvas && canvas.style.transform !== flip) canvas.style.transform = flip;
@@ -1121,7 +1153,7 @@
     if (menuBroken) return;
     try {
       var now = performance.now();
-      if (ui && ui.pm !== pm) { ui = null; if (open) { open = false; call("setTimeScale", 1); } }
+      if (ui && ui.pm !== pm) { ui = null; clip = null; if (open) { open = false; call("setTimeScale", 1); } }
       if (!ui) { build(); ui.pm = pm; }
       if (ui.W !== call("screenW") || ui.H !== call("screenH")) { setOpen(false); active(ui.root, false); build(); ui.pm = pm; }
       while (clicks.length) { var c = clicks.shift(); press(c[0], c[1]); }
@@ -1139,6 +1171,7 @@
     open = false;
     collectQueue = [];
     walkBase = null;
+    clip = null;
     wasFrozen = false;
   }
 
