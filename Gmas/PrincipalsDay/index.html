@@ -956,15 +956,41 @@
 
   function tell(text) { note = text; noteUntil = performance.now() + 2500; dirty = true; }
 
+  var relock = false, cursorStyle = document.createElement("style");
+  cursorStyle.textContent = "html.pd-menu, html.pd-menu * { cursor: default !important; }";
+  (document.head || document.documentElement).appendChild(cursorStyle);
+  ["requestPointerLock", "webkitRequestPointerLock"].forEach(function (k) {
+    var real = window.Element && Element.prototype[k];
+    if (real) Element.prototype[k] = function () { if (!open) return real.apply(this, arguments); };
+  });
+  document.addEventListener("pointerlockchange", function () {
+    if (open && document.pointerLockElement) document.exitPointerLock();
+  });
+  window.addEventListener("mouseup", function () {
+    if (!relock) return;
+    setTimeout(function () {
+      var canvas = document.getElementById("unity-canvas");
+      if (open || !relock) return;
+      relock = false;
+      try { if (canvas && !document.pointerLockElement) { var p = canvas.requestPointerLock(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
+    }, 120);
+  }, true);
+  function showCursor(on) {
+    document.documentElement.classList.toggle("pd-menu", on);
+    if (!on) return;
+    relock = !!document.pointerLockElement || relock;
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+  }
+
   function setOpen(on) {
     if (on === open) return;
     open = on;
     dirty = true;
     lists = {};
+    showCursor(on);
     if (on) {
       oldScale = call("getTimeScale") || 1;
       call("setTimeScale", 0);
-      try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
     } else call("setTimeScale", cheat.gspeed !== 1 ? cheat.gspeed : oldScale);
   }
 
@@ -1203,7 +1229,7 @@
     if (menuBroken) return;
     try {
       var now = performance.now();
-      if (ui && ui.pm !== pm) { ui = null; clip = null; if (open) { open = false; call("setTimeScale", 1); } }
+      if (ui && ui.pm !== pm) { ui = null; clip = null; if (open) { open = false; showCursor(false); call("setTimeScale", 1); } }
       if (!ui) { build(); ui.pm = pm; }
       if (ui.W !== call("screenW") || ui.H !== call("screenH")) { setOpen(false); active(ui.root, false); build(); ui.pm = pm; }
       while (clicks.length) { var c = clicks.shift(); press(c[0], c[1]); }
