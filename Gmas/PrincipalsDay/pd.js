@@ -359,18 +359,36 @@
 
   function spawn() {
     var ec = level.ec, prefab = findPrefab(ec);
-    if (!prefab) return;
+    if (!prefab) throw new Error("no Principal to copy on this floor");
     var category = function (r) { return i32(r + 0x10); };
     var room = pickRoom(ec, function (r) { return category(r) === 3; }, function (r) { return category(r) !== 1; });
-    if (!room) return;
+    if (!room) throw new Error("no room to put him in");
     spawnOne(prefab, room);
     if (opts.extra)
       for (var i = 0; i < 4; i++)
         spawnOne(prefab, pickRoom(ec, function (r) { return category(r) !== 3; }, function (r) { return category(r) !== 1; }));
-    findAll("HappyBaldi").forEach(function (b) {
-      var go = call("getGameObject", b);
-      if (readString(call("getName", go)).indexOf("(Clone)") >= 0) call("setActive", go, 0);
-    });
+  }
+
+  function sendBaldiHome(now) {
+    if (now - (level.homeAt || 0) < 700) return;
+    level.homeAt = now;
+    alive("HappyBaldi").forEach(function (b) { call("setActive", call("getGameObject", b), 0); });
+    characters().forEach(function (c) { if (className(c) === "Baldi") call("despawn", c); });
+  }
+
+  function trySpawn(now) {
+    if (now < (level.spawnAt || 0)) return;
+    level.spawnAt = now + 2000;
+    level.tries = (level.tries || 0) + 1;
+    try {
+      spawn();
+      level.spawned = true;
+    } catch (e) {
+      var why = String(e && e.message || e).slice(0, 90);
+      console.error("[PrincipalsDay] principal did not spawn: " + (e && (e.stack || e.message) || e));
+      say("Principal did not spawn: " + why, "#ff6666", 8000);
+      if (level.hims.length || level.tries >= 3) level.spawned = true;
+    }
   }
 
   function himFor(npc) {
@@ -554,7 +572,8 @@
     if (still !== paused) { paused = still; if (actx) actx[paused ? "suspend" : "resume"](); }
     if (paused) return;
     if (level.death) return deathFrame(dt);
-    if (!level.spawned) { level.spawned = true; spawn(); return; }
+    sendBaldiHome(lastTick);
+    if (!level.spawned) { trySpawn(lastTick); return; }
     level.musicTimer -= dt;
     if (level.musicTimer <= 0) {
       level.musicTimer = 0.5;
