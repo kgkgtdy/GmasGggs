@@ -321,8 +321,24 @@
     bar.appendChild(b);
   }
 
+  function refreshBundled() {
+    return listMods().then(function (mods) {
+      var has = mods.filter(function (m) { return m.id === 'mp3-sound-effects'; })[0];
+      if (!has || has.version === '3.0.0') return;
+      return fetch(MP3_MOD_URL).then(function (res) {
+        if (!res.ok) throw new Error('update failed');
+        return res.text();
+      }).then(function (text) {
+        has.version = '3.0.0';
+        return kv.set('src:' + has.id, text).then(function () { return saveMods(mods); });
+      });
+    }).catch(function (err) {
+      console.error('[Webeode] could not update the bundled mod', err);
+    });
+  }
+
   function boot() {
-    listMods().then(function (mods) {
+    refreshBundled().then(listMods).then(function (mods) {
       mods.forEach(function (m) {
         if (!m.enabled) return;
         kv.get('src:' + m.id).then(function (text) {
