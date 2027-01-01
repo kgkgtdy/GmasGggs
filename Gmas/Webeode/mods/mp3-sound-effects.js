@@ -1,159 +1,200 @@
 (function () {
-  var SR = 22050, N = 2048, H = 512, B = 72, T = 8, D = B * T, STEP = 4, VOICES = 5, MAXSFX = 450;
+  var SR = 22050;
   var SPEED = 311.576;
   var LEVEL_NAME = 'MP3 SFX Song';
 
+  var INST = { 448: 72, 603: 67, 604: 72, 605: 79, 606: 84, 455: 72, 456: 79, 590: 67, 449: 79, 450: 84, 4130: 60, 4133: 64, 4131: 72, 3925: 66, 3927: 72, 14219: 72, 5983: 60, 5513: 79, 3937: 40 };
+  var DRUMS = [14186, 14181, 3879, 3919, 3858];
+  var PALETTE = Object.keys(INST).map(Number).concat(DRUMS);
+  function cutFor(id) { return INST[id] ? 0.8 : 0.45; }
+
+  function engine(INST, DRUMS) {
+    var SR = 22050, N = 2048, H = 512, B = 110, FPS = 86.1328;
   function fft(re, im) {
-    var n = re.length, i, j = 0, k, bit, len;
-    for (i = 1; i < n; i++) {
-      for (bit = n >> 1; j & bit; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) { var a = re[i]; re[i] = re[j]; re[j] = a; a = im[i]; im[i] = im[j]; im[j] = a; }
-    }
-    for (len = 2; len <= n; len <<= 1) {
-      var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
-      for (i = 0; i < n; i += len) {
-        var cr = 1, ci = 0;
-        for (k = 0; k < len / 2; k++) {
-          var x = i + k, y = x + len / 2;
-          var tr = re[y] * cr - im[y] * ci, ti = re[y] * ci + im[y] * cr;
-          re[y] = re[x] - tr; im[y] = im[x] - ti; re[x] += tr; im[x] += ti;
-          var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      var n = re.length, i, j = 0, k, bit, len;
+      for (i = 1; i < n; i++) {
+        for (bit = n >> 1; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { var a = re[i]; re[i] = re[j]; re[j] = a; a = im[i]; im[i] = im[j]; im[j] = a; }
+      }
+      for (len = 2; len <= n; len <<= 1) {
+        var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+        for (i = 0; i < n; i += len) {
+          var cr = 1, ci = 0;
+          for (k = 0; k < len / 2; k++) {
+            var x = i + k, y = x + len / 2;
+            var tr = re[y] * cr - im[y] * ci, ti = re[y] * ci + im[y] * cr;
+            re[y] = re[x] - tr; im[y] = im[x] - ti; re[x] += tr; im[x] += ti;
+            var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+          }
         }
       }
     }
-  }
-
-  var LEAD = 14219, LEAD_NOTE = 72, KICK = 14186, SNARE = 14181, HAT = 3858;
-  function cutFor(id) { return Number(id) === LEAD ? 0.4 : CUT; }
-  var CUT = 0.45, HOP = 1024, SIZE = 4096;
-
-  function spectra(x) {
-    var frames = Math.floor(x.length / HOP) + 1, out = [], win = new Float64Array(SIZE), re = new Float64Array(SIZE), im = new Float64Array(SIZE), i, n;
-    for (i = 0; i < SIZE; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / SIZE);
-    for (n = 0; n < frames; n++) {
-      var start = n * HOP - SIZE / 2;
-      for (i = 0; i < SIZE; i++) { var s = start + i; re[i] = s >= 0 && s < x.length ? x[s] * win[i] : 0; im[i] = 0; }
-      fft(re, im);
-      var mag = new Float32Array(SIZE / 2);
-      for (i = 0; i < SIZE / 2; i++) mag[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]) / (SIZE / 4);
-      out.push(mag);
+    var win = new Float64Array(N), bands = [], b, i;
+    for (i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+    var lo = 12 * Math.log2(50 / 440), hi = 12 * Math.log2(10000 / 440), edge = [];
+    for (i = 0; i < B + 2; i++) edge.push(440 * Math.pow(2, (lo + (hi - lo) * i / (B + 1)) / 12));
+    for (b = 0; b < B; b++) {
+      var list = [], sum = 0;
+      for (i = 0; i <= N / 2; i++) {
+        var f = i * SR / N, w = Math.min((f - edge[b]) / (edge[b + 1] - edge[b]), (edge[b + 2] - f) / (edge[b + 2] - edge[b + 1]));
+        if (w > 0) { list.push([i, w]); sum += w; }
+      }
+      bands.push(sum < 0.001 ? [[Math.round(edge[b + 1] * N / SR), 1]] : list);
     }
-    return out;
-  }
 
-  function range(midi, h) {
-    var f = 440 * Math.pow(2, (midi - 69) / 12) * h, bin = SIZE / SR;
-    var lo = Math.max(1, Math.round(f * 0.975 * bin)), hi = Math.min(SIZE / 2 - 1, Math.round(f * 1.025 * bin));
-    return [lo, Math.max(lo, hi)];
-  }
-
-  function peakIn(mag, r) {
-    var m = 0;
-    for (var i = r[0]; i <= r[1]; i++) if (mag[i] > m) m = mag[i];
-    return m;
-  }
-
-  function pitches(mag) {
-    var work = mag.slice(0), found = [], first = 0;
-    for (var v = 0; v < 3; v++) {
-      var best = -1, bestS = 0;
-      for (var midi = 36; midi <= 96; midi++) {
-        var sal = 0, top = 0, base = 0;
-        for (var h = 1; h <= 6; h++) {
-          var p = peakIn(work, range(midi, h));
-          if (h === 1) base = p;
-          if (p > top) top = p;
-          sal += p * Math.pow(0.75, h - 1);
+    function spec(x, limit) {
+      var T = Math.floor((x.length + N / 2) / H);
+      if (limit) T = Math.min(T, limit);
+      var out = new Float32Array(T * B), re = new Float64Array(N), im = new Float64Array(N);
+      for (var t = 0; t < T; t++) {
+        var i, s = t * H - N / 2;
+        for (i = 0; i < N; i++) { re[i] = s + i >= 0 && s + i < x.length ? x[s + i] * win[i] : 0; im[i] = 0; }
+        fft(re, im);
+        for (var b = 0; b < B; b++) {
+          var e = 0, q = bands[b];
+          for (i = 0; i < q.length; i++) { var k = q[i][0]; e += q[i][1] * (re[k] * re[k] + im[k] * im[k]); }
+          out[t * B + b] = Math.sqrt(e);
         }
-        if (base < top * 0.25) continue;
-        if (sal > bestS) { bestS = sal; best = midi; }
       }
-      if (best < 0 || bestS < first * 0.35) break;
-      if (!v) first = bestS;
-      found.push({ midi: best, sal: bestS });
-      for (var k = 1; k <= 8; k++) {
-        var r = range(best, k);
-        for (var i = r[0]; i <= r[1]; i++) work[i] *= 0.1;
+      return out;
+    }
+
+    function resample(sound, semi) {
+      var a = sound.data, r = Math.pow(2, semi / 12) * sound.rate / SR, k = Math.max(1, Math.round(r)), n = Math.floor(a.length / r), out = new Float32Array(n);
+      for (var i = 0; i < n; i++) {
+        var p = i * r, j = Math.floor(p), v = 0;
+        if (k === 1) v = a[j] + ((a[j + 1] || 0) - a[j]) * (p - j);
+        else { for (var m = 0; m < k; m++) v += a[j + m - (k >> 1)] || 0; v /= k; }
+        out[i] = v;
       }
+      return out;
     }
-    return found;
-  }
 
-  function speedFor(midi) {
-    var s = midi - LEAD_NOTE;
-    while (s > 12) s -= 12;
-    while (s < -12) s += 12;
-    return s;
-  }
-
-  function percentile(list, q) {
-    var c = list.slice().sort(function (a, b) { return a - b; });
-    return c[Math.floor((c.length - 1) * q)] || 0;
-  }
-
-  function flux(spec, fromHz, toHz) {
-    var lo = Math.floor(fromHz * SIZE / SR), hi = Math.min(SIZE / 2, Math.ceil(toHz * SIZE / SR)), out = [0];
-    for (var n = 1; n < spec.length; n++) {
-      var s = 0;
-      for (var i = lo; i < hi; i++) s += Math.max(0, spec[n][i] - spec[n - 1][i]);
-      out.push(s);
-    }
-    return out;
-  }
-
-  function hits(values, id, vol, gap) {
-    var mean = values.reduce(function (a, b) { return a + b; }, 0) / (values.length || 1);
-    var dev = Math.sqrt(values.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / (values.length || 1));
-    var out = [], last = -9;
-    for (var n = 1; n < values.length - 1; n++) {
-      var t = n * HOP / SR;
-      if (values[n] > mean + 1.6 * dev && values[n] >= values[n - 1] && values[n] >= values[n + 1] && t - last >= gap) {
-        out.push({ id: id, t: t, vol: vol });
-        last = t;
+    function notes(F, O) {
+      var T = F.length, out = [], t, p, maxO = 0, maxD = 1e-9, D = [];
+      for (t = 0; t < T; t++) {
+        D.push(new Float32Array(88));
+        for (p = 0; p < 88; p++) {
+          if (O[t][p] > maxO) maxO = O[t][p];
+          if (t > 1) D[t][p] = Math.max(0, F[t][p] - Math.max(F[t - 1][p], F[t - 2][p]));
+          if (D[t][p] > maxD) maxD = D[t][p];
+        }
       }
+      for (t = 0; t < T; t++) for (p = 0; p < 88; p++) D[t][p] = Math.max(O[t][p], D[t][p] * maxO / maxD);
+      for (t = 1; t < T - 1; t++) for (p = 0; p < 88; p++) {
+        var v = D[t][p];
+        if (v < 0.25 || v <= D[t - 1][p] || v < D[t + 1][p]) continue;
+        var k = t + 1, miss = 0;
+        while (k < T && miss < 11) { miss = F[k][p] < 0.2 ? miss + 1 : 0; k++; }
+        if (k - miss - t > 5) out.push({ t: t / FPS, midi: p + 21 });
+      }
+      return out;
     }
-    return out;
+
+    function arrange(x, sounds, F, O, progress) {
+      var X = spec(x), T = X.length / B, dur = x.length / SR, mean = 0, i, t, b;
+      for (i = 0; i < X.length; i++) mean += X[i];
+      mean = mean / X.length * 0.02 + 1e-9;
+      var found = notes(F, O).filter(function (n) { return n.t < dur - 0.1; }), flux = [0], acts = [], cache = {};
+      for (t = 1; t < T; t++) { var s = 0; for (b = 0; b < B; b++) s += Math.max(0, X[t * B + b] - X[(t - 1) * B + b]); flux.push(s); }
+      function template(id, semi) {
+        var key = id + ':' + semi;
+        if (!cache[key]) {
+          var q = spec(resample(sounds[id], semi), 70), sum = 1e-6;
+          for (var i = 0; i < q.length; i++) sum += q[i];
+          cache[key] = { q: q, sum: sum };
+        }
+        return cache[key];
+      }
+      function add(group, time, id, semi) {
+        var at = Math.round(time * SR / H);
+        if (sounds[id] && at < T) { var m = template(id, semi); acts.push({ group: group, t: time, at: at, id: id, semi: semi, q: m.q, sum: m.sum, g: 0.02 }); }
+      }
+      found.forEach(function (n, g) {
+        Object.keys(INST).forEach(function (id) { var semi = n.midi - INST[id]; if (semi >= -24 && semi <= 12) add(g, n.t, Number(id), semi); });
+      });
+      for (t = 1; t < T - 1; t++) {
+        var near = flux.slice(Math.max(0, t - 20), t + 20).sort(function (a, b) { return a - b; }), mid = near[near.length >> 1];
+        if (flux[t] > 1.5 * mid && flux[t] >= flux[t - 1] && flux[t] > flux[t + 1]) DRUMS.forEach(function (id) { add('d' + t, t * H / SR, id, 0); });
+      }
+      var step = 0, steps = 52;
+      function solve(times) {
+        for (var n = 0; n < times; n++) {
+          var Y = new Float32Array(X.length).fill(mean), i, e, j, o;
+          for (i = 0; i < acts.length; i++) { e = acts[i]; o = e.at * B; var l = Math.min(e.q.length, Y.length - o); for (j = 0; j < l; j++) Y[o + j] += e.g * e.q[j]; }
+          for (i = 0; i < Y.length; i++) Y[i] = X[i] / Y[i];
+          for (i = 0; i < acts.length; i++) { e = acts[i]; o = e.at * B; var c = 0, z = Math.min(e.q.length, Y.length - o); for (j = 0; j < z; j++) c += Y[o + j] * e.q[j]; e.g = Math.min(2, e.g * c / e.sum); }
+          if (progress) progress(++step / steps);
+        }
+      }
+      solve(12);
+      var best = {};
+      acts.forEach(function (e) { var k = best[e.group]; if (!k || e.g * e.sum > k.g * k.sum) best[e.group] = e; });
+      acts = Object.keys(best).map(function (k) { return best[k]; });
+      solve(25);
+      acts.sort(function (a, b) { return b.g * b.sum - a.g * a.sum; });
+      var total = acts.reduce(function (a, e) { return a + e.g * e.sum; }, 0), run = 0;
+      acts = acts.filter(function (e) { var keep = run < total * 0.96; run += e.g * e.sum; return keep; });
+      solve(15);
+      return acts.map(function (e) { return { id: e.id, t: e.t, speed: e.semi, vol: Math.round(e.g * 1000) / 1000 }; })
+        .filter(function (e) { return e.vol >= 0.01; }).sort(function (a, b) { return a.t - b.t; });
+    }
+
+    function listen(tf, model, x, progress) {
+      var WIN = 43844, OV = 7680, HOP = WIN - OV, pad = new Float32Array(x.length + OV / 2), F = [], O = [], at = 0;
+      pad.set(x, OV / 2);
+      var want = Math.floor(x.length * 86 / SR);
+      function next() {
+        if (at >= pad.length) return Promise.resolve({ F: F.slice(0, want), O: O.slice(0, want) });
+        var part = new Float32Array(WIN);
+        part.set(pad.subarray(at, Math.min(pad.length, at + WIN)));
+        var input = tf.tensor3d(part, [1, WIN, 1]), res = model.execute(input, ['Identity_1', 'Identity_2']);
+        return Promise.all([res[0].array(), res[1].array()]).then(function (r) {
+          input.dispose(); res[0].dispose(); res[1].dispose();
+          F = F.concat(r[0][0].slice(15, -15));
+          O = O.concat(r[1][0].slice(15, -15));
+          at += HOP;
+          if (progress) progress(Math.min(1, at / pad.length));
+          return next();
+        });
+      }
+      return next();
+    }
+    return { spec: spec, notes: notes, arrange: arrange, listen: listen };
   }
 
-  function match(samples, progress) {
-    var spec = spectra(samples), steps = [], n = 0;
+  var TF = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js';
+  var TFW = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@3.21.0/dist/';
+  var MODEL = 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/model/model.json';
+
+  function workerMain(engine, TF, TFW, MODEL, INST, DRUMS) {
+    self.onmessage = function (m) {
+      var e = engine(INST, DRUMS), x = m.data.samples;
+      Promise.resolve().then(function () {
+        importScripts(TF, TFW + 'tf-backend-wasm.min.js');
+        tf.wasm.setWasmPaths(TFW);
+        return tf.setBackend('wasm').then(function (ok) { if (!ok) return tf.setBackend('cpu'); }, function () { return tf.setBackend('cpu'); });
+      }).then(function () { return tf.ready(); }).then(function () { return tf.loadGraphModel(MODEL); }).then(function (model) {
+        return e.listen(tf, model, x, function (f) { self.postMessage({ stage: 'Listening for notes ', f: f }); });
+      }).then(function (r) {
+        self.postMessage({ events: e.arrange(x, m.data.sounds, r.F, r.O, function (f) { self.postMessage({ stage: 'Picking GD sounds ', f: f }); }) });
+      }).catch(function (err) { self.postMessage({ error: String(err && err.message || err) }); });
+    };
+  }
+
+  function match(samples, sounds, progress) {
+    var code = '(' + workerMain + ')(' + engine + ',' + [TF, TFW, MODEL, INST, DRUMS].map(function (v) { return JSON.stringify(v); }).join(',') + ');';
+    var url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), worker = new Worker(url);
     return new Promise(function (resolve, reject) {
-      function chunk() {
-        try {
-          var end = Math.min(spec.length, n + 120);
-          for (; n < end; n += 2) steps.push({ t: n * HOP / SR, notes: pitches(spec[n]) });
-          if (progress) progress(Math.min(1, n / spec.length));
-          if (n < spec.length) return setTimeout(chunk, 0);
-          var all = [];
-          steps.forEach(function (s) { if (s.notes.length) all.push(s.notes[0].sal); });
-          var ref = percentile(all, 0.9), events = [], lastLead = null, lastBass = null, leadAt = -9, bassAt = -9;
-          steps.forEach(function (s) {
-            var notes = s.notes.filter(function (note) { return note.sal >= ref * 0.15; });
-            if (!notes.length) { lastLead = null; lastBass = null; return; }
-            var lead = notes.reduce(function (a, b) { return b.midi > a.midi && b.sal > a.sal * 0.5 ? b : a; }, notes[0]);
-            var bass = notes.reduce(function (a, b) { return b.midi < a.midi ? b : a; }, notes[0]);
-            var loud = Math.sqrt(Math.min(1, lead.sal / ref));
-            if (lead.midi !== lastLead || s.t - leadAt > 0.55) {
-              events.push({ id: LEAD, t: s.t, vol: Math.round(Math.max(0.04, loud * 0.11) * 100) / 100, speed: speedFor(lead.midi), midi: lead.midi });
-              leadAt = s.t;
-            }
-            lastLead = lead.midi;
-            if (bass.midi < lead.midi - 4 && bass.midi < 60) {
-              if (bass.midi !== lastBass || s.t - bassAt > 0.8) {
-                events.push({ id: LEAD, t: s.t, vol: Math.round(Math.max(0.04, Math.sqrt(Math.min(1, bass.sal / ref)) * 0.09) * 100) / 100, speed: Math.max(-24, speedFor(bass.midi) - 12), midi: bass.midi });
-                bassAt = s.t;
-              }
-              lastBass = bass.midi;
-            } else lastBass = null;
-          });
-          events = events.concat(hits(flux(spec, 30, 150), KICK, 0.2, 0.2), hits(flux(spec, 1500, 4000), SNARE, 0.1, 0.3), hits(flux(spec, 7000, 11000), HAT, 0.03, 0.14));
-          events.sort(function (a, b) { return a.t - b.t; });
-          resolve(events);
-        } catch (err) { reject(err); }
-      }
-      chunk();
-    });
+      worker.onmessage = function (m) {
+        if (m.data.error) reject(new Error(m.data.error));
+        else if (m.data.events) resolve(m.data.events);
+        else if (progress) progress(m.data.stage, m.data.f);
+      };
+      worker.onerror = function (err) { reject(new Error(err.message || 'The note finder could not start.')); };
+      worker.postMessage({ samples: samples, sounds: sounds });
+    }).finally(function () { worker.terminate(); URL.revokeObjectURL(url); });
   }
 
   function levelString(events, duration) {
@@ -169,23 +210,23 @@
     return parts.join(';') + ';';
   }
 
-  function render(ctxClass, events, buffers, duration) {
-    var off = new ctxClass(2, Math.ceil((duration + 1) * 44100), 44100);
-    var out = off.createDynamicsCompressor();
-    out.threshold.value = -8; out.ratio.value = 8;
-    out.connect(off.destination);
-    events.forEach(function (ev) {
-      var buf = buffers[ev.id];
-      if (!buf) return;
-      var src = off.createBufferSource(), gain = off.createGain();
-      src.buffer = buf;
-      if (ev.speed) src.playbackRate.value = Math.pow(2, ev.speed / 12);
-      gain.gain.setValueAtTime(0, ev.t);
-      gain.gain.linearRampToValueAtTime(ev.vol, ev.t + 0.005);
-      src.connect(gain); gain.connect(out);
-      src.start(ev.t);
-    });
-    return off.startRendering();
+  function render(ctx, events, buffers, duration) {
+    var rate = ctx.sampleRate, out = ctx.createBuffer(2, Math.ceil((duration + 1) * rate), rate), peak = 0, c, i;
+    for (c = 0; c < 2; c++) {
+      var mix = out.getChannelData(c);
+      events.forEach(function (ev) {
+        var buf = buffers[ev.id];
+        if (!buf) return;
+        var d = buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)), step = Math.pow(2, (ev.speed || 0) / 12) * buf.sampleRate / rate;
+        var at = Math.round(ev.t * rate), n = Math.min(mix.length - at, Math.floor((d.length - 1) / step));
+        for (var k = 0; k < n; k++) { var p = k * step, j = p | 0; mix[at + k] += (d[j] + (d[j + 1] - d[j]) * (p - j)) * ev.vol; }
+      });
+      for (i = 0; i < mix.length; i++) peak = Math.max(peak, Math.abs(mix[i]));
+    }
+    var level = Math.min(2, 0.9 / (peak || 1));
+    events.forEach(function (ev) { ev.vol = Math.min(2, Math.round(ev.vol * level * 1000) / 1000); });
+    for (c = 0; c < 2; c++) { var ch = out.getChannelData(c); for (i = 0; i < ch.length; i++) ch[i] *= level; }
+    return out;
   }
 
   function gzip(bytes, mode) {
@@ -276,7 +317,7 @@
     return new XMLSerializer().serializeToString(doc);
   }
 
-  var core = { SR: SR, match: match, levelString: levelString, cut: CUT };
+  var core = { SR: SR, match: match, engine: engine, inst: INST, drums: DRUMS, levelString: levelString, render: render, cutFor: cutFor };
 
   function downloadSfx(id) {
     var url = 'https://geometrydashfiles.b-cdn.net/sfx/s' + id + '.ogg';
@@ -352,7 +393,7 @@
   Webeode.define({
     id: 'mp3-sound-effects',
     name: 'MP3 To Sound Effects',
-    version: '5.0.0',
+    version: '6.0.0',
     core: core,
     run: supplySounds,
     open: function (api, box) {
@@ -430,7 +471,7 @@
         var file = fileInput.files && fileInput.files[0];
         if (!file || state.busy) return say(file ? 'Still working.' : 'Pick a song first.', true);
         state.busy = true; buildBtn.disabled = true; playBtn.disabled = levelBtn.disabled = true;
-        var ctx, duration, samples, events, files;
+        var ctx, duration, samples, events, files, buffers = {};
         say('Reading the song...');
         Promise.resolve().then(function () {
           ctx = context();
@@ -440,19 +481,29 @@
           return toMono(song);
         }).then(function (m) {
           samples = m;
-          return match(samples, function (f) { say('Matching your song ' + Math.round(f * 100) + '%'); });
+          return fetchAll(PALETTE);
+        }).then(function (f) {
+          files = f;
+          return Promise.all(Object.keys(files).map(function (id) {
+            return ctx.decodeAudioData(files[id].slice().buffer).then(function (b) { buffers[id] = shorten(ctx, b, Math.min(b.length, Math.floor(b.sampleRate * cutFor(id)))); }, function () {});
+          }));
+        }).then(function () {
+          var sounds = {};
+          Object.keys(buffers).forEach(function (id) {
+            var b = buffers[id], data = new Float32Array(b.length);
+            for (var c = 0; c < b.numberOfChannels; c++) { var d = b.getChannelData(c); for (var i = 0; i < d.length; i++) data[i] += d[i] / b.numberOfChannels; }
+            sounds[id] = { rate: b.sampleRate, data: data };
+          });
+          say('Loading the note finder...');
+          return match(samples, sounds, function (stage, f) { say(stage + Math.round(f * 100) + '%'); });
         }).then(function (ev) {
           events = ev;
           if (!events.length) throw new Error('That song came out silent.');
-          var ids = Object.keys(events.reduce(function (o, e) { o[e.id] = 1; return o; }, {})).map(Number);
-          return fetchAll(ids);
-        }).then(function (f) {
-          files = f;
+          var used = {};
+          events.forEach(function (e) { if (files[e.id]) used[e.id] = files[e.id]; });
+          files = used;
           say('Building the preview...');
-          var buffers = {};
-          return Promise.all(Object.keys(files).map(function (id) {
-            return ctx.decodeAudioData(files[id].slice().buffer).then(function (b) { buffers[id] = shorten(ctx, b, Math.min(b.length, Math.floor(b.sampleRate * cutFor(id)))); }, function () {});
-          })).then(function () { return render(OfflineAudioContext, events, buffers, duration); });
+          return render(ctx, events, buffers, duration);
         }).then(function (audio) {
           state.result = { events: events, files: files, duration: duration, audio: audio };
           playBtn.disabled = levelBtn.disabled = false;
