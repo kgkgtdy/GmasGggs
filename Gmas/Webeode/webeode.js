@@ -324,12 +324,12 @@
   function refreshBundled() {
     return listMods().then(function (mods) {
       var has = mods.filter(function (m) { return m.id === 'mp3-sound-effects'; })[0];
-      if (!has || has.version === '6.0.0') return;
+      if (!has || has.version === '6.1.0') return;
       return fetch(MP3_MOD_URL).then(function (res) {
         if (!res.ok) throw new Error('update failed');
         return res.text();
       }).then(function (text) {
-        has.version = '6.0.0';
+        has.version = '6.1.0';
         return kv.set('src:' + has.id, text).then(function () { return saveMods(mods); });
       });
     }).catch(function (err) {

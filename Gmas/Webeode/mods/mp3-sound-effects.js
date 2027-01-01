@@ -114,8 +114,8 @@
       found.forEach(function (n, g) {
         Object.keys(INST).forEach(function (id) { var semi = n.midi - INST[id]; if (semi >= -24 && semi <= 12) add(g, n.t, Number(id), semi); });
       });
-      for (t = 1; t < T - 1; t++) {
-        var near = flux.slice(Math.max(0, t - 20), t + 20).sort(function (a, b) { return a - b; }), mid = near[near.length >> 1];
+      for (t = 21; t < T - 21; t++) {
+        var near = flux.slice(t - 20, t + 20).sort(function (a, b) { return a - b; }), mid = near[near.length >> 1];
         if (flux[t] > 1.5 * mid && flux[t] >= flux[t - 1] && flux[t] > flux[t + 1]) DRUMS.forEach(function (id) { add('d' + t, t * H / SR, id, 0); });
       }
       var step = 0, steps = 52;
@@ -137,8 +137,11 @@
       var total = acts.reduce(function (a, e) { return a + e.g * e.sum; }, 0), run = 0;
       acts = acts.filter(function (e) { var keep = run < total * 0.96; run += e.g * e.sum; return keep; });
       solve(15);
-      return acts.map(function (e) { return { id: e.id, t: e.t, speed: e.semi, vol: Math.round(e.g * 1000) / 1000 }; })
-        .filter(function (e) { return e.vol >= 0.01; }).sort(function (a, b) { return a.t - b.t; });
+      var tail = Math.min(1.5, dur * 0.2);
+      return acts.map(function (e) {
+        var fade = e.t > dur - tail ? Math.max(0.15, (dur - e.t) / tail) : 1;
+        return { id: e.id, t: e.t, speed: e.semi, vol: Math.round(e.g * fade * 1000) / 1000 };
+      }).filter(function (e) { return e.vol >= 0.01; }).sort(function (a, b) { return a.t - b.t; });
     }
 
     function listen(tf, model, x, progress) {
@@ -393,7 +396,7 @@
   Webeode.define({
     id: 'mp3-sound-effects',
     name: 'MP3 To Sound Effects',
-    version: '6.0.0',
+    version: '6.1.0',
     core: core,
     run: supplySounds,
     open: function (api, box) {
