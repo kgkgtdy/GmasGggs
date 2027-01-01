@@ -24,8 +24,8 @@
     }
   }
 
-  var NOTES = {"50": [18737, 0.4687], "52": [13222, 0.2362], "53": [5936, 0.2753], "57": [5288, 0.1835], "60": [5983, 0.4827], "62": [24399, 0.245], "65": [5981, 0.2568], "71": [5739, 0.3352], "72": [6035, 0.2273], "74": [5270, 0.3311], "75": [5310, 0.3599], "76": [13049, 0.2108], "77": [5319, 0.6363], "79": [5230, 0.2697], "83": [23772, 0.0923], "84": [23013, 0.4703], "86": [13015, 0.2041], "88": [20330, 0.8495], "90": [13197, 0.2699], "91": [5314, 0.7312], "96": [5930, 0.279], "44": [20313, 0.5884], "82": [5965, 0.5395], "97": [9709, 0.2039]};
-  var DRUMS = [3879, 3919, 3858];
+  var LEAD = 14219, LEAD_NOTE = 72, KICK = 14186, SNARE = 14181, HAT = 3858;
+  function cutFor(id) { return Number(id) === LEAD ? 0.4 : CUT; }
   var CUT = 0.45, HOP = 1024, SIZE = 4096;
 
   function spectra(x) {
@@ -80,10 +80,11 @@
     return found;
   }
 
-  function sampleFor(midi) {
-    var shifts = [0, 12, -12, 24, -24, 36, -36];
-    for (var i = 0; i < shifts.length; i++) if (NOTES[midi + shifts[i]]) return NOTES[midi + shifts[i]];
-    return null;
+  function speedFor(midi) {
+    var s = midi - LEAD_NOTE;
+    while (s > 12) s -= 12;
+    while (s < -12) s += 12;
+    return s;
   }
 
   function percentile(list, q) {
@@ -126,23 +127,27 @@
           if (n < spec.length) return setTimeout(chunk, 0);
           var all = [];
           steps.forEach(function (s) { if (s.notes.length) all.push(s.notes[0].sal); });
-          var ref = percentile(all, 0.9), events = [], active = {};
-          steps.forEach(function (s, index) {
-            var now = {};
-            s.notes.forEach(function (note) {
-              if (note.sal < ref * 0.12) return;
-              var old = active[note.midi];
-              var again = !old || note.sal > old.sal * 1.4 || index - old.at >= 4;
-              now[note.midi] = { sal: note.sal, at: again ? index : old.at };
-              var sample = again && sampleFor(note.midi);
-              if (!sample) return;
-              var loud = Math.sqrt(Math.min(1, note.sal / ref));
-              var vol = Math.max(0.08, Math.min(2, loud * 0.055 / Math.max(0.02, sample[1])));
-              events.push({ id: sample[0], t: s.t, vol: Math.round(vol * 100) / 100, midi: note.midi });
-            });
-            active = now;
+          var ref = percentile(all, 0.9), events = [], lastLead = null, lastBass = null, leadAt = -9, bassAt = -9;
+          steps.forEach(function (s) {
+            var notes = s.notes.filter(function (note) { return note.sal >= ref * 0.15; });
+            if (!notes.length) { lastLead = null; lastBass = null; return; }
+            var lead = notes.reduce(function (a, b) { return b.midi > a.midi && b.sal > a.sal * 0.5 ? b : a; }, notes[0]);
+            var bass = notes.reduce(function (a, b) { return b.midi < a.midi ? b : a; }, notes[0]);
+            var loud = Math.sqrt(Math.min(1, lead.sal / ref));
+            if (lead.midi !== lastLead || s.t - leadAt > 0.55) {
+              events.push({ id: LEAD, t: s.t, vol: Math.round(Math.max(0.04, loud * 0.11) * 100) / 100, speed: speedFor(lead.midi), midi: lead.midi });
+              leadAt = s.t;
+            }
+            lastLead = lead.midi;
+            if (bass.midi < lead.midi - 4 && bass.midi < 60) {
+              if (bass.midi !== lastBass || s.t - bassAt > 0.8) {
+                events.push({ id: LEAD, t: s.t, vol: Math.round(Math.max(0.04, Math.sqrt(Math.min(1, bass.sal / ref)) * 0.09) * 100) / 100, speed: Math.max(-24, speedFor(bass.midi) - 12), midi: bass.midi });
+                bassAt = s.t;
+              }
+              lastBass = bass.midi;
+            } else lastBass = null;
           });
-          events = events.concat(hits(flux(spec, 30, 150), DRUMS[0], 0.35, 0.2), hits(flux(spec, 1500, 4000), DRUMS[1], 0.12, 0.3), hits(flux(spec, 7000, 11000), DRUMS[2], 0.08, 0.14));
+          events = events.concat(hits(flux(spec, 30, 150), KICK, 0.2, 0.2), hits(flux(spec, 1500, 4000), SNARE, 0.1, 0.3), hits(flux(spec, 7000, 11000), HAT, 0.03, 0.14));
           events.sort(function (a, b) { return a.t - b.t; });
           resolve(events);
         } catch (err) { reject(err); }
@@ -158,7 +163,7 @@
       lane = ev.t === last ? lane + 1 : 0;
       last = ev.t;
       var x = Math.round((ev.t * SPEED + 30) * 100) / 100;
-      parts.push('1,3602,2,' + x + ',3,' + (195 + lane * 30) + ',36,1,392,' + ev.id + ',406,' + ev.vol + ',433,1');
+      parts.push('1,3602,2,' + x + ',3,' + (195 + lane * 30) + ',36,1,392,' + ev.id + ',406,' + ev.vol + (ev.speed ? ',404,' + ev.speed : '') + ',433,1');
     });
     parts.push('1,1,2,' + Math.round(duration * SPEED + 400) + ',3,795');
     return parts.join(';') + ';';
@@ -174,6 +179,7 @@
       if (!buf) return;
       var src = off.createBufferSource(), gain = off.createGain();
       src.buffer = buf;
+      if (ev.speed) src.playbackRate.value = Math.pow(2, ev.speed / 12);
       gain.gain.setValueAtTime(0, ev.t);
       gain.gain.linearRampToValueAtTime(ev.vol, ev.t + 0.005);
       src.connect(gain); gain.connect(out);
@@ -322,7 +328,7 @@
         var id = this.next++, sound = { id: id, buf: null, len: 0, state: 0, path: path }, number = match[1];
         this.sounds[id] = sound;
         function ready(full) {
-          var length = Math.min(full.length, Math.floor(full.sampleRate * CUT));
+          var length = Math.min(full.length, Math.floor(full.sampleRate * cutFor(number)));
           var b = shorten(ctx, full, length);
           sound.buf = b;
           sound.len = Math.round(b.duration * 1000);
@@ -346,7 +352,7 @@
   Webeode.define({
     id: 'mp3-sound-effects',
     name: 'MP3 To Sound Effects',
-    version: '4.0.0',
+    version: '5.0.0',
     core: core,
     run: supplySounds,
     open: function (api, box) {
@@ -445,7 +451,7 @@
           say('Building the preview...');
           var buffers = {};
           return Promise.all(Object.keys(files).map(function (id) {
-            return ctx.decodeAudioData(files[id].slice().buffer).then(function (b) { buffers[id] = shorten(ctx, b, Math.min(b.length, Math.floor(b.sampleRate * CUT))); }, function () {});
+            return ctx.decodeAudioData(files[id].slice().buffer).then(function (b) { buffers[id] = shorten(ctx, b, Math.min(b.length, Math.floor(b.sampleRate * cutFor(id)))); }, function () {});
           })).then(function () { return render(OfflineAudioContext, events, buffers, duration); });
         }).then(function (audio) {
           state.result = { events: events, files: files, duration: duration, audio: audio };
