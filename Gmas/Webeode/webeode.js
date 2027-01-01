@@ -2,7 +2,7 @@
   'use strict';
   if (window.Webeode) return;
 
-  var BASE = 'https://raw.githubusercontent.com/kgkgtdy/GmasGggs/3498057d8ffd9548a3e033f2ed736fb19197fd0d/Gmas/Webeode/';
+  var BASE = 'https://raw.githubusercontent.com/kgkgtdy/GmasGggs/f652edd8340c0356006a6d8edfc360e3b59dd126/Gmas/Webeode/';
   var MP3_MOD_URL = BASE + 'mods/mp3-sound-effects.js';
   var DB_NAME = 'webeode';
   var DB_VERSION = 1;
