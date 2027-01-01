@@ -2,6 +2,57 @@ Webeode.define({
   id: 'mp3-sound-effects',
   name: 'MP3 To Sound Effects',
   version: '2.0.0',
+  run: function (api) {
+    var active = [];
+
+    function stop() {
+      active.forEach(function (src) { try { src.stop(); } catch (e) {} });
+      active = [];
+    }
+
+    function lookup(audio) {
+      var map = {};
+      Object.keys(audio.sounds).forEach(function (id) {
+        var s = audio.sounds[id];
+        if (!s || !s.buf || typeof s.name !== 'string') return;
+        var n = s.name.replace(/^.*[\\/]/, '').toLowerCase();
+        if (!(n in map)) map[n] = s.buf;
+      });
+      return map;
+    }
+
+    function start() {
+      var mod = window.Module;
+      var audio = mod && mod.__gdAudio;
+      if (!audio || !audio.ctx || !audio.sounds) return;
+      api.store.get('plan').then(function (rec) {
+        if (!rec || !rec.enabled || !rec.notes || !rec.notes.length) return;
+        stop();
+        var ctx = audio.ctx;
+        ctx.resume().catch(function () {});
+        var map = lookup(audio);
+        var begin = ctx.currentTime + 0.05;
+        rec.notes.forEach(function (n) {
+          var buf = map[n.name];
+          if (!buf) return;
+          var src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.value = n.rate;
+          src.connect(ctx.destination);
+          src.start(begin + n.t, 0, n.dur * n.rate);
+          active.push(src);
+        });
+      }).catch(function (err) {
+        console.error('[MP3 To Sound Effects] could not play the song', err);
+      });
+    }
+
+    window.addEventListener('gd-inlevel', function () {
+      if (window.gdInLevel) start();
+      else stop();
+    });
+    if (window.gdInLevel) start();
+  },
   open: function (api, box) {
     var mod = window.Module;
     var audio = mod && mod.__gdAudio;
@@ -167,7 +218,7 @@ Webeode.define({
         src.start(p.t, 0, p.dur * p.rate);
       });
       return off.startRendering().then(function (buffer) {
-        return { buffer: buffer, notes: notes, library: libSize };
+        return { buffer: buffer, notes: notes, library: libSize, plan: plan };
       });
     }
 
@@ -192,13 +243,14 @@ Webeode.define({
               var chosen = pick(lib, sg.pitch, prev);
               prev = chosen;
               var rate = sg.pitch > 0 && chosen.pitch > 0 ? Math.min(4, Math.max(0.25, sg.pitch / chosen.pitch)) : 1;
-              plan.push({ t: sg.t, dur: sg.dur, rate: rate, buf: chosen.buf });
+              plan.push({ t: sg.t, dur: sg.dur, rate: rate, buf: chosen.buf, name: chosen.name });
             });
             return render(plan, song.sampleRate, song.duration, lib.length, plan.length);
           });
         })
         .then(function (result) {
           state.result = result;
+          saveSong(result.plan);
           playBtn.disabled = false;
           dlBtn.disabled = false;
           setStatus('Done. ' + result.notes + ' notes built from ' + result.library + ' sound effects. Play it or download the WAV.');
@@ -263,11 +315,43 @@ Webeode.define({
       a.remove();
     }
 
+    function saveSong(plan) {
+      return api.store.get('plan').then(function (old) {
+        var enabled = old ? !!old.enabled : true;
+        return api.store.set('plan', {
+          enabled: enabled,
+          notes: plan.map(function (p) {
+            return { t: p.t, dur: p.dur, rate: p.rate, name: p.name.toLowerCase() };
+          })
+        });
+      }).then(function () {
+        setStatus('Saved. It will play from the start of every level.');
+      });
+    }
+
+    var toggle = document.createElement('label');
+    var toggleBox = document.createElement('input');
+    toggleBox.type = 'checkbox';
+    toggleBox.checked = true;
+    toggle.appendChild(toggleBox);
+    toggle.appendChild(document.createTextNode(' Play it when a level starts'));
+    toggleBox.addEventListener('change', function () {
+      api.store.get('plan').then(function (rec) {
+        if (!rec) return;
+        rec.enabled = toggleBox.checked;
+        return api.store.set('plan', rec);
+      });
+    });
+    api.store.get('plan').then(function (rec) {
+      if (rec) toggleBox.checked = !!rec.enabled;
+    });
+
     line.appendChild(fileInput);
     line.appendChild(buildBtn);
     line.appendChild(playBtn);
     line.appendChild(dlBtn);
     box.appendChild(line);
+    box.appendChild(toggle);
     box.appendChild(statusEl);
     setStatus('Pick a song and build it. The first build reads the whole sound effect library, so it can take a few seconds.');
   }
